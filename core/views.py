@@ -4,10 +4,11 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from .forms import CadastroForm, CompraForm
 from .catalogo import PRODUTOS
+from .models import Roupa
 
 
 class ClienteLoginView(LoginView):
@@ -43,23 +44,23 @@ def home(request):
     return render(
         request,
         "index.html",
-        {"produtos": PRODUTOS[:3]}
+        {"produtos": Roupa.objects.filter(ativa=True).order_by("-criada_em")[:3]}
     )
 
 
 def colecoes(request):
     categoria = request.GET.get("categoria", "")
 
-    produtos = PRODUTOS
+    produtos = Roupa.objects.filter(ativa=True)
 
     if categoria:
-        produtos = [
-            p for p in PRODUTOS
-            if p["categoria"] == categoria
-        ]
+        produtos = produtos.filter(categoria=categoria)
 
-    categorias = sorted(
-        set(p["categoria"] for p in PRODUTOS)
+    categorias = (
+        Roupa.objects.filter(ativa=True)
+        .order_by("categoria")
+        .values_list("categoria", flat=True)
+        .distinct()
     )
 
     return render(request, "colecoes.html", {
@@ -73,7 +74,7 @@ def novidades(request):
     return render(
         request,
         "novidades.html",
-        {"produtos": PRODUTOS[-6:]}
+        {"produtos": Roupa.objects.filter(ativa=True).order_by("-criada_em")[:6]}
     )
 
 
@@ -82,13 +83,11 @@ def contato(request):
 
 
 def produto(request, produto_id):
-    item = next(
-        (p for p in PRODUTOS if p["id"] == produto_id),
-        None
+    item = get_object_or_404(
+        Roupa,
+        pk=produto_id,
+        ativa=True
     )
-
-    if item is None:
-        return redirect("core:colecoes")
 
     return render(
         request,
