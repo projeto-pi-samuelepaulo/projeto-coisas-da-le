@@ -26,6 +26,12 @@ Pagamento | Coisas da Le
 
                 {% csrf_token %}
 
+                {% if form.non_field_errors %}
+                    <div class="form-errors" role="alert">
+                        {{ form.non_field_errors }}
+                    </div>
+                {% endif %}
+
                 {% for field in form %}
 
                     <div class="form-field">
@@ -37,7 +43,7 @@ Pagamento | Coisas da Le
                         {{ field }}
 
                         {% if field.errors %}
-                            <div class="form-errors">
+                            <div class="form-errors" role="alert">
                                 {{ field.errors }}
                             </div>
                         {% endif %}
@@ -45,30 +51,6 @@ Pagamento | Coisas da Le
                     </div>
 
                 {% endfor %}
-
-                <div class="form-field">
-
-                    <label for="forma_pagamento">
-                        Forma de pagamento
-                    </label>
-
-                    <select class="form-input"
-                            name="forma_pagamento"
-                            id="forma_pagamento">
-
-                        <option value="Pix">Pix</option>
-
-                        <option value="Cartão na entrega">
-                            Cartão na entrega
-                        </option>
-
-                        <option value="Dinheiro na entrega">
-                            Dinheiro na entrega
-                        </option>
-
-                    </select>
-
-                </div>
 
                 <button class="btn btn-primary account-submit"
                         type="submit">
@@ -84,6 +66,13 @@ Pagamento | Coisas da Le
         <aside class="summary-card">
 
             <h2>Resumo do pedido</h2>
+
+            {% for item in itens %}
+                <p>
+                    {{ item.quantidade }} × {{ item.produto.nome }}
+                    — R$ {{ item.subtotal|floatformat:2 }}
+                </p>
+            {% endfor %}
 
             <p>Valor total</p>
 
