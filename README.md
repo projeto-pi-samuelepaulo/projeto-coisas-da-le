@@ -47,7 +47,7 @@ coisas-da-le/
 ├── config/                 # Configurações e URLs principais do Django
 ├── core/                   # Aplicativo principal: URLs, views, formulários e modelos
 │   ├── migrations/         # Migrações do banco de dados
-│   ├── catalogo.py         # Produtos de demonstração exibidos na loja
+│   ├── catalogo.py         # Dados demonstrativos legados, não usados nas vitrines
 │   ├── forms.py            # Formulários de cadastro e checkout
 │   ├── models.py           # Modelos de roupas e pedidos
 │   ├── urls.py             # Endereços das páginas
@@ -60,16 +60,14 @@ coisas-da-le/
 ├── requirements.txt        # Dependências Python
 └── README.md               # Este guia
 5. Como adicionar ou alterar roupas
-Na versão demonstrativa atual, os produtos apresentados nas páginas da loja estão cadastrados na lista PRODUTOS, no arquivo core/catalogo.py.
+As páginas de início, coleções e novidades consultam os produtos ativos cadastrados no modelo Roupa do banco de dados. Para gerenciar o catálogo:
+1. Crie um usuário administrador conforme as instruções abaixo.
+2. Acesse http://127.0.0.1:8000/admin/ e entre com a conta administrativa.
+3. Abra **Roupas** para adicionar, consultar, editar ou excluir produtos.
+4. Preencha nome, tamanho, categoria, preço e estoque. Marque **Ativa** para exibir a peça aos clientes e, se desejar, envie uma imagem.
+5. Salve o cadastro. A peça ativa aparecerá automaticamente nas vitrines; as coleções também permitem filtrar por categoria e as novidades mostram os produtos cadastrados mais recentemente.
 
-Cada produto possui os campos id, nome, categoria, preco, tamanho, descricao, cor e imagem. Para adicionar uma peça:
-1. Abra core/catalogo.py no VS Code.
-2. Dentro da lista PRODUTOS, acrescente outro dicionário, usando um id que ainda não exista.
-3. Preencha os dados da roupa e salve o arquivo.
-4. Atualize a página no navegador.
-Os endereços das imagens incluídos no catálogo são exemplos externos e dependem de conexão com a internet. Para usar fotos próprias, configure os arquivos de mídia do Django e atualize os caminhos das imagens.
-
-Observação sobre o banco de dados: o projeto também contém modelos Django em core/models.py, incluindo Roupa, Pedido e ItemPedido. Entretanto, o catálogo exibido pelas páginas e o carrinho demonstrativo usam atualmente a lista de core/catalogo.py e a sessão do navegador. Cadastrar um registro no modelo Roupa pelo Admin, por si só, não adiciona esse produto à lista demonstrativa da loja.
+As imagens enviadas são armazenadas em `media/produtos/` e servidas pelo Django durante o desenvolvimento. Produtos sem imagem cadastrada usam uma imagem ilustrativa.
 6. Como criar um usuário administrador
 Com o ambiente virtual ativado e as migrações aplicadas, execute:
 python manage.py createsuperuser

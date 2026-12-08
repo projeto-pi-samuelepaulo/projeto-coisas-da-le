@@ -4,10 +4,10 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from .forms import CadastroForm, CompraForm
-from .catalogo import PRODUTOS
+from .models import Roupa
 
 
 class ClienteLoginView(LoginView):
@@ -40,26 +40,27 @@ def cadastro(request):
 
 
 def home(request):
+    produtos = Roupa.objects.filter(ativa=True)[:3]
     return render(
         request,
         "index.html",
-        {"produtos": PRODUTOS[:3]}
+        {"produtos": produtos}
     )
 
 
 def colecoes(request):
     categoria = request.GET.get("categoria", "")
 
-    produtos = PRODUTOS
+    produtos = Roupa.objects.filter(ativa=True)
 
     if categoria:
-        produtos = [
-            p for p in PRODUTOS
-            if p["categoria"] == categoria
-        ]
+        produtos = produtos.filter(categoria=categoria)
 
-    categorias = sorted(
-        set(p["categoria"] for p in PRODUTOS)
+    categorias = (
+        Roupa.objects.filter(ativa=True)
+        .order_by("categoria")
+        .values_list("categoria", flat=True)
+        .distinct()
     )
 
     return render(request, "colecoes.html", {
@@ -70,10 +71,11 @@ def colecoes(request):
 
 
 def novidades(request):
+    produtos = Roupa.objects.filter(ativa=True).order_by("-criada_em")[:6]
     return render(
         request,
         "novidades.html",
-        {"produtos": PRODUTOS[-6:]}
+        {"produtos": produtos}
     )
 
 
@@ -82,14 +84,7 @@ def contato(request):
 
 
 def produto(request, produto_id):
-    item = next(
-        (p for p in PRODUTOS if p["id"] == produto_id),
-        None
-    )
-
-    if item is None:
-        return redirect("core:colecoes")
-
+    item = get_object_or_404(Roupa, pk=produto_id, ativa=True)
     return render(
         request,
         "product.html",
@@ -101,13 +96,9 @@ def produto(request, produto_id):
 def adicionar_carrinho(request, produto_id):
 
     if request.method == "POST":
+        item = get_object_or_404(Roupa, pk=produto_id, ativa=True)
 
-        item = next(
-            (p for p in PRODUTOS if p["id"] == produto_id),
-            None
-        )
-
-        if item:
+        if item.disponivel:
             carrinho = request.session.get("carrinho", {})
 
             chave = str(produto_id)
@@ -118,8 +109,10 @@ def adicionar_carrinho(request, produto_id):
 
             messages.success(
                 request,
-                f"{item['nome']} foi adicionado ao carrinho."
+                f"{item.nome} foi adicionado ao carrinho."
             )
+        else:
+            messages.error(request, "Este produto está indisponível.")
 
     return redirect(
         request.META.get("HTTP_REFERER", "core:colecoes")
@@ -135,23 +128,32 @@ def carrinho(request):
 
     total = Decimal("0.00")
 
+    ids = []
+    quantidades = {}
     for produto_id, quantidade in carrinho_atual.items():
+        try:
+            produto_id = int(produto_id)
+            quantidade = int(quantidade)
+        except (TypeError, ValueError):
+            continue
+        if produto_id > 0 and quantidade > 0:
+            ids.append(produto_id)
+            quantidades[produto_id] = quantidade
 
-        item = next(
-            (p for p in PRODUTOS if p["id"] == int(produto_id)),
-            None
-        )
+    produtos = Roupa.objects.filter(ativa=True).in_bulk(ids)
+    for produto_id in ids:
+        item = produtos.get(produto_id)
+        if item is None:
+            continue
 
-        if item:
-            subtotal = Decimal(item["preco"]) * quantidade
-
-            dados.append({
-                "produto": item,
-                "quantidade": quantidade,
-                "subtotal": subtotal
-            })
-
-            total += subtotal
+        quantidade = quantidades[produto_id]
+        subtotal = item.preco * quantidade
+        dados.append({
+            "produto": item,
+            "quantidade": quantidade,
+            "subtotal": subtotal
+        })
+        total += subtotal
 
     return render(request, "carrinho.html", {
         "itens": dados,
@@ -204,15 +206,31 @@ def pagamento(request):
         )
         return redirect("core:colecoes")
 
+    ids = []
+    quantidades = {}
+    for produto_id, quantidade in carrinho_atual.items():
+        try:
+            produto_id = int(produto_id)
+            quantidade = int(quantidade)
+        except (TypeError, ValueError):
+            continue
+        if produto_id > 0 and quantidade > 0:
+            ids.append(produto_id)
+            quantidades[produto_id] = quantidade
+
+    produtos = Roupa.objects.filter(ativa=True).in_bulk(ids)
+    if len(produtos) != len(set(ids)):
+        messages.error(
+            request,
+            "Um produto do carrinho está inativo ou não está mais disponível."
+        )
+        return redirect("core:carrinho")
+
     total = sum(
         (
-            Decimal(
-                next(
-                    p for p in PRODUTOS
-                    if p["id"] == int(pid)
-                )["preco"]
-            ) * qtd
-            for pid, qtd in carrinho_atual.items()
+            produtos[produto_id].preco * quantidades[produto_id]
+            for produto_id in ids
+            if produto_id in produtos
         ),
         Decimal("0.00")
     )

@@ -11,7 +11,12 @@
     <div class="container product-layout">
 
         <div class="product-image">
-            <img src="{{ produto.imagem }}" alt="{{ produto.nome }}">
+            {% if produto.imagem %}
+                <img src="{{ produto.imagem.url }}" alt="{{ produto.nome }}">
+            {% else %}
+                <img src="https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=900&q=80"
+                     alt="{{ produto.nome }}">
+            {% endif %}
         </div>
 
         <section class="product-content product-info">
@@ -38,13 +43,14 @@
                 </div>
 
                 <div class="spec">
-                    <span class="spec-label">Cor</span>
-                    <span class="spec-value">{{ produto.cor }}</span>
-                </div>
-
-                <div class="spec">
                     <span class="spec-label">Disponibilidade</span>
-                    <span class="spec-value">Disponível</span>
+                    <span class="spec-value">
+                        {% if produto.disponivel %}
+                            Em estoque ({{ produto.estoque }} unidade(s))
+                        {% else %}
+                            Indisponível
+                        {% endif %}
+                    </span>
                 </div>
 
                 <div class="spec">
@@ -56,16 +62,15 @@
 
             <div class="actions">
 
-                <form method="post"
-                      action="{% url 'core:adicionar_carrinho' produto.id %}">
-
-                    {% csrf_token %}
-
-                    <button class="btn btn-primary" type="submit">
-                        Adicionar ao carrinho
-                    </button>
-
-                </form>
+                {% if produto.disponivel %}
+                    <form method="post"
+                          action="{% url 'core:adicionar_carrinho' produto.id %}">
+                        {% csrf_token %}
+                        <button class="btn btn-primary" type="submit">
+                            Adicionar ao carrinho
+                        </button>
+                    </form>
+                {% endif %}
 
                 <a class="btn btn-secondary"
                    href="{% url 'core:colecoes' %}">

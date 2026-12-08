@@ -23,8 +23,13 @@ Novidades | Coisas da Le
 
                 <article class="product-card">
 
-                    <img src="{{ produto.imagem }}"
-                         alt="{{ produto.nome }}">
+                    {% if produto.imagem %}
+                        <img src="{{ produto.imagem.url }}"
+                             alt="{{ produto.nome }}">
+                    {% else %}
+                        <img src="https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=900&q=80"
+                             alt="{{ produto.nome }}">
+                    {% endif %}
 
                     <div class="product-info">
 
@@ -51,22 +56,25 @@ Novidades | Coisas da Le
 
                         </div>
 
-                        <form method="post"
-                              action="{% url 'core:adicionar_carrinho' produto.id %}"
-                              class="add-form">
-
-                            {% csrf_token %}
-
-                            <button class="btn btn-primary" type="submit">
-                                Adicionar ao carrinho
-                            </button>
-
-                        </form>
+                        {% if produto.disponivel %}
+                            <form method="post"
+                                  action="{% url 'core:adicionar_carrinho' produto.id %}"
+                                  class="add-form">
+                                {% csrf_token %}
+                                <button class="btn btn-primary" type="submit">
+                                    Adicionar ao carrinho
+                                </button>
+                            </form>
+                        {% else %}
+                            <p class="small-muted">Produto indisponível</p>
+                        {% endif %}
 
                     </div>
 
                 </article>
 
+            {% empty %}
+                <p>Nenhuma novidade cadastrada no momento.</p>
             {% endfor %}
 
         </div>
