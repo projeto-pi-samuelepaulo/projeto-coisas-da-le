@@ -11,7 +11,9 @@
     <div class="container product-layout">
 
         <div class="product-image">
-            <img src="{{ produto.imagem }}" alt="{{ produto.nome }}">
+            {% if produto.imagem %}
+                <img src="{{ produto.imagem.url }}" alt="{{ produto.nome }}">
+            {% endif %}
         </div>
 
         <section class="product-content product-info">
@@ -38,13 +40,10 @@
                 </div>
 
                 <div class="spec">
-                    <span class="spec-label">Cor</span>
-                    <span class="spec-value">{{ produto.cor }}</span>
-                </div>
-
-                <div class="spec">
                     <span class="spec-label">Disponibilidade</span>
-                    <span class="spec-value">Disponível</span>
+                    <span class="spec-value">
+                        {% if produto.disponivel %}Disponível{% else %}Indisponível{% endif %}
+                    </span>
                 </div>
 
                 <div class="spec">
