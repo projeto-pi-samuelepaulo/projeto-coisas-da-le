@@ -74,7 +74,7 @@ urlpatterns = [
     path("pagamento/", pagamento, name="pagamento"),
 
     path(
-        "pedido/confirmado/",
+        "pedido/confirmado/<int:pedido_id>/",
         pedido_confirmado,
         name="pedido_confirmado"
     ),

@@ -95,6 +95,11 @@ class RoupaForm(forms.ModelForm):
 
 
 class CompraForm(forms.Form):
+    FORMA_PAGAMENTO_CHOICES = (
+        ("Pix", "Pix"),
+        ("Cartão na entrega", "Cartão na entrega"),
+        ("Dinheiro na entrega", "Dinheiro na entrega"),
+    )
 
     nome_entrega = forms.CharField(
         max_length=120,
@@ -120,4 +125,10 @@ class CompraForm(forms.Form):
                 "rows": 3
             }
         )
+    )
+
+    forma_pagamento = forms.ChoiceField(
+        choices=FORMA_PAGAMENTO_CHOICES,
+        label="Forma de pagamento",
+        widget=forms.Select(attrs={"class": "form-input"}),
     )

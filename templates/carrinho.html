@@ -24,36 +24,49 @@ Carrinho | Coisas da Le
 
                     <article class="cart-item">
 
-                        <img src="{{ item.produto.imagem }}"
-                             alt="{{ item.produto.nome }}">
+                        {% if item.produto.imagem %}
+                            <img src="{{ item.produto.imagem.url }}"
+                                 alt="{{ item.produto.nome }}">
+                        {% endif %}
 
                         <div class="cart-details">
 
                             <h3>{{ item.produto.nome }}</h3>
 
                             <p>
-                                R$ {{ item.produto.preco }} cada
+                                R$ {{ item.produto.preco|floatformat:2 }} cada
                             </p>
 
-                            <form method="post"
-                                  action="{% url 'core:atualizar_carrinho' item.produto.id %}"
-                                  class="quantity-form">
+                            {% if item.disponivel %}
+                                <p class="small-muted">Disponível em estoque.</p>
+                            {% else %}
+                                <p class="form-errors">
+                                    Indisponível ou quantidade acima do estoque
+                                    ({{ item.produto.estoque }} disponíveis).
+                                </p>
+                            {% endif %}
 
-                                {% csrf_token %}
+                            {% if item.pode_atualizar %}
+                                <form method="post"
+                                      action="{% url 'core:atualizar_carrinho' item.produto.id %}"
+                                      class="quantity-form">
 
-                                <label>Quantidade:</label>
+                                    {% csrf_token %}
 
-                                <input type="number"
-                                       name="quantidade"
-                                       min="0"
-                                       max="20"
-                                       value="{{ item.quantidade }}">
+                                    <label>Quantidade:</label>
 
-                                <button class="mini-btn" type="submit">
-                                    Atualizar
-                                </button>
+                                    <input type="number"
+                                           name="quantidade"
+                                           min="1"
+                                           max="{{ item.produto.estoque }}"
+                                           value="{{ item.quantidade }}">
 
-                            </form>
+                                    <button class="mini-btn" type="submit">
+                                        Atualizar
+                                    </button>
+
+                                </form>
+                            {% endif %}
 
                             <form method="post"
                                   action="{% url 'core:remover_carrinho' item.produto.id %}">
@@ -84,12 +97,18 @@ Carrinho | Coisas da Le
                     Total: R$ {{ total|floatformat:2 }}
                 </h2>
 
-                <a class="btn btn-primary"
-                   href="{% url 'core:pagamento' %}">
+                {% if carrinho_disponivel %}
+                    <a class="btn btn-primary"
+                       href="{% url 'core:pagamento' %}">
 
-                    Continuar para pagamento
+                        Continuar para pagamento
 
-                </a>
+                    </a>
+                {% else %}
+                    <p class="form-errors">
+                        Ajuste ou remova os itens indisponíveis para continuar.
+                    </p>
+                {% endif %}
 
             </div>
 
