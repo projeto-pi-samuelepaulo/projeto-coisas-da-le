@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+
+{% block title %}Gerenciar produtos | Coisas da Le{% endblock %}
+
+{% block content %}
+<main class="page">
+    <div class="container">
+        <div class="section-head">
+            <div>
+                <h1>Gerenciar produtos</h1>
+                <span>Cadastre e atualize as peças da loja.</span>
+            </div>
+            {% if perms.core.add_roupa %}
+                <a class="btn btn-primary" href="{% url 'core:produto_criar' %}">
+                    Cadastrar produto
+                </a>
+            {% endif %}
+        </div>
+
+        <div class="products">
+            {% for produto in produtos %}
+                <article class="product-card">
+                    {% if produto.imagem %}
+                        <img src="{{ produto.imagem.url }}" alt="{{ produto.nome }}">
+                    {% endif %}
+                    <div class="product-info">
+                        <span class="product-tag">{{ produto.categoria }}</span>
+                        <h2>{{ produto.nome }}</h2>
+                        <p class="small-muted">
+                            Tamanho: {{ produto.tamanho }} ·
+                            Estoque: {{ produto.estoque }} ·
+                            {% if produto.ativa %}Ativo{% else %}Inativo{% endif %}
+                        </p>
+                        <p>{{ produto.descricao }}</p>
+                        <div class="price-row">
+                            <strong class="price">R$ {{ produto.preco }}</strong>
+                            {% if perms.core.change_roupa %}
+                                <a class="mini-btn"
+                                   href="{% url 'core:produto_editar' produto.pk %}">
+                                    Editar
+                                </a>
+                            {% endif %}
+                        </div>
+                        {% if perms.core.delete_roupa %}
+                            <a class="btn btn-secondary"
+                               href="{% url 'core:produto_excluir' produto.pk %}">
+                                    Excluir
+                            </a>
+                        {% endif %}
+                    </div>
+                </article>
+            {% empty %}
+                <p>Nenhum produto cadastrado.</p>
+            {% endfor %}
+        </div>
+    </div>
+</main>
+{% endblock %}

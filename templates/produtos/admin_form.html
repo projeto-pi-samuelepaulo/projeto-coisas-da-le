@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ titulo }} | Coisas da Le{% endblock %}
+
+{% block content %}
+<main class="page">
+    <div class="container">
+        <section class="account-card">
+            <p class="account-eyebrow">Administração da loja</p>
+            <h1>{{ titulo }}</h1>
+
+            <form method="post" enctype="multipart/form-data" class="account-form">
+                {% csrf_token %}
+
+                {% if form.non_field_errors %}
+                    <div class="form-errors" role="alert">{{ form.non_field_errors }}</div>
+                {% endif %}
+
+                {% for field in form %}
+                    <div class="form-field">
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}
+                            <small class="form-help">{{ field.help_text }}</small>
+                        {% endif %}
+                        {% if field.errors %}
+                            <div class="form-errors" role="alert">{{ field.errors }}</div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+
+                <button class="btn btn-primary account-submit" type="submit">
+                    Salvar produto
+                </button>
+                <a class="btn btn-secondary" href="{% url 'core:produtos_admin' %}">
+                    Cancelar
+                </a>
+            </form>
+        </section>
+    </div>
+</main>
+{% endblock %}

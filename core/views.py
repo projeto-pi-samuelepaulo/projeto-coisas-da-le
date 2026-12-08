@@ -1,14 +1,37 @@
 from decimal import Decimal
+from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth import login
+from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import CadastroForm, CompraForm
+from .forms import CadastroForm, CompraForm, RoupaForm
 from .catalogo import PRODUTOS
 from .models import Roupa
+
+
+def product_permission_required(permission):
+    def decorator(view):
+        permission_view = permission_required(
+            permission,
+            raise_exception=True,
+        )(view)
+
+        @wraps(view)
+        @login_required
+        def wrapped(request, *args, **kwargs):
+            if not request.user.is_staff:
+                raise PermissionDenied
+            return permission_view(request, *args, **kwargs)
+
+        return wrapped
+
+    return decorator
 
 
 class ClienteLoginView(LoginView):
@@ -93,6 +116,75 @@ def produto(request, produto_id):
         request,
         "product.html",
         {"produto": item}
+    )
+
+
+@product_permission_required("core.view_roupa")
+def produtos_admin(request):
+    return render(
+        request,
+        "produtos/admin_lista.html",
+        {"produtos": Roupa.objects.all()},
+    )
+
+
+@product_permission_required("core.add_roupa")
+@require_http_methods(["GET", "POST"])
+def produto_criar(request):
+    form = RoupaForm(
+        request.POST if request.method == "POST" else None,
+        request.FILES if request.method == "POST" else None,
+    )
+
+    if request.method == "POST" and form.is_valid():
+        roupa = form.save()
+        messages.success(request, f'O produto "{roupa.nome}" foi cadastrado.')
+        return redirect("core:produtos_admin")
+
+    return render(
+        request,
+        "produtos/admin_form.html",
+        {"form": form, "titulo": "Cadastrar produto"},
+    )
+
+
+@product_permission_required("core.change_roupa")
+@require_http_methods(["GET", "POST"])
+def produto_editar(request, produto_id):
+    roupa = get_object_or_404(Roupa, pk=produto_id)
+    form = RoupaForm(
+        request.POST if request.method == "POST" else None,
+        request.FILES if request.method == "POST" else None,
+        instance=roupa,
+    )
+
+    if request.method == "POST" and form.is_valid():
+        roupa = form.save()
+        messages.success(request, f'O produto "{roupa.nome}" foi atualizado.')
+        return redirect("core:produtos_admin")
+
+    return render(
+        request,
+        "produtos/admin_form.html",
+        {"form": form, "titulo": "Editar produto", "produto": roupa},
+    )
+
+
+@product_permission_required("core.delete_roupa")
+@require_http_methods(["GET", "POST"])
+def produto_excluir(request, produto_id):
+    roupa = get_object_or_404(Roupa, pk=produto_id)
+
+    if request.method == "POST":
+        nome = roupa.nome
+        roupa.delete()
+        messages.success(request, f'O produto "{nome}" foi excluído.')
+        return redirect("core:produtos_admin")
+
+    return render(
+        request,
+        "produtos/admin_confirmar_exclusao.html",
+        {"produto": roupa},
     )
 
 
