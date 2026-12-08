@@ -24,8 +24,13 @@ Carrinho | Coisas da Le
 
                     <article class="cart-item">
 
-                        <img src="{{ item.produto.imagem }}"
-                             alt="{{ item.produto.nome }}">
+                        {% if item.produto.imagem %}
+                            <img src="{{ item.produto.imagem.url }}"
+                                 alt="{{ item.produto.nome }}">
+                        {% else %}
+                            <img src="https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=900&q=80"
+                                 alt="{{ item.produto.nome }}">
+                        {% endif %}
 
                         <div class="cart-details">
 
@@ -34,6 +39,13 @@ Carrinho | Coisas da Le
                             <p>
                                 R$ {{ item.produto.preco }} cada
                             </p>
+
+                            {% if not item.disponivel %}
+                                <p class="small-muted">
+                                    Produto indisponível ou estoque insuficiente.
+                                    Estoque atual: {{ item.produto.estoque }}.
+                                </p>
+                            {% endif %}
 
                             <form method="post"
                                   action="{% url 'core:atualizar_carrinho' item.produto.id %}"
@@ -46,7 +58,7 @@ Carrinho | Coisas da Le
                                 <input type="number"
                                        name="quantidade"
                                        min="0"
-                                       max="20"
+                                       max="{{ item.produto.estoque }}"
                                        value="{{ item.quantidade }}">
 
                                 <button class="mini-btn" type="submit">
@@ -84,12 +96,16 @@ Carrinho | Coisas da Le
                     Total: R$ {{ total|floatformat:2 }}
                 </h2>
 
-                <a class="btn btn-primary"
-                   href="{% url 'core:pagamento' %}">
-
-                    Continuar para pagamento
-
-                </a>
+                {% if pode_finalizar %}
+                    <a class="btn btn-primary"
+                       href="{% url 'core:pagamento' %}">
+                        Continuar para pagamento
+                    </a>
+                {% else %}
+                    <p class="small-muted">
+                        Ajuste os produtos indisponíveis para continuar.
+                    </p>
+                {% endif %}
 
             </div>
 

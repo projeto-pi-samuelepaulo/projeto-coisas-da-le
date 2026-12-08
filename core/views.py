@@ -2,12 +2,17 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth import login
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
-from django.shortcuts import redirect, render
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import F
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
-from .forms import CadastroForm, CompraForm
-from .catalogo import PRODUTOS
+from .forms import CadastroForm, CompraForm, QuantidadeCarrinhoForm
+from .models import ItemPedido, Pedido, Roupa
 
 
 class ClienteLoginView(LoginView):
@@ -24,57 +29,42 @@ def cadastro(request):
     if request.method == "POST" and form.is_valid():
         usuario = form.save()
         login(request, usuario)
-
         messages.success(
             request,
             f"Bem-vinda, {usuario.first_name}! Seu cadastro foi concluído."
         )
-
         return redirect("core:home")
 
-    return render(
-        request,
-        "registration/signup.html",
-        {"form": form}
-    )
+    return render(request, "registration/signup.html", {"form": form})
 
 
 def home(request):
-    return render(
-        request,
-        "index.html",
-        {"produtos": PRODUTOS[:3]}
-    )
+    produtos = Roupa.objects.filter(ativa=True).order_by("-criada_em")[:3]
+    return render(request, "index.html", {"produtos": produtos})
 
 
 def colecoes(request):
-    categoria = request.GET.get("categoria", "")
-
-    produtos = PRODUTOS
-
+    categoria = request.GET.get("categoria", "").strip()
+    produtos = Roupa.objects.filter(ativa=True)
     if categoria:
-        produtos = [
-            p for p in PRODUTOS
-            if p["categoria"] == categoria
-        ]
+        produtos = produtos.filter(categoria=categoria)
 
-    categorias = sorted(
-        set(p["categoria"] for p in PRODUTOS)
+    categorias = (
+        Roupa.objects.filter(ativa=True)
+        .order_by("categoria")
+        .values_list("categoria", flat=True)
+        .distinct()
     )
-
     return render(request, "colecoes.html", {
         "produtos": produtos,
         "categorias": categorias,
-        "categoria_atual": categoria
+        "categoria_atual": categoria,
     })
 
 
 def novidades(request):
-    return render(
-        request,
-        "novidades.html",
-        {"produtos": PRODUTOS[-6:]}
-    )
+    produtos = Roupa.objects.filter(ativa=True).order_by("-criada_em")[:6]
+    return render(request, "novidades.html", {"produtos": produtos})
 
 
 def contato(request):
@@ -82,175 +72,228 @@ def contato(request):
 
 
 def produto(request, produto_id):
-    item = next(
-        (p for p in PRODUTOS if p["id"] == produto_id),
-        None
-    )
-
-    if item is None:
-        return redirect("core:colecoes")
-
-    return render(
-        request,
-        "product.html",
-        {"produto": item}
-    )
+    item = get_object_or_404(Roupa, pk=produto_id, ativa=True)
+    return render(request, "product.html", {"produto": item})
 
 
+def _carrinho_session(request):
+    carrinho = request.session.get("carrinho", {})
+    if not isinstance(carrinho, dict):
+        messages.error(request, "O carrinho estava inválido e foi esvaziado.")
+        request.session["carrinho"] = {}
+        return {}
 
-def adicionar_carrinho(request, produto_id):
+    normalizado = {}
+    for produto_id, quantidade in carrinho.items():
+        try:
+            produto_id = int(produto_id)
+            quantidade = int(quantidade)
+        except (TypeError, ValueError):
+            continue
+        if produto_id > 0 and quantidade > 0:
+            normalizado[str(produto_id)] = quantidade
 
-    if request.method == "POST":
+    if normalizado != carrinho:
+        request.session["carrinho"] = normalizado
+    return normalizado
 
-        item = next(
-            (p for p in PRODUTOS if p["id"] == produto_id),
-            None
+
+def _itens_carrinho(request):
+    carrinho = _carrinho_session(request)
+    ids = [int(produto_id) for produto_id in carrinho]
+    produtos = Roupa.objects.in_bulk(ids)
+    produtos_removidos = set(ids) - set(produtos)
+    if produtos_removidos:
+        for produto_id in produtos_removidos:
+            carrinho.pop(str(produto_id), None)
+        request.session["carrinho"] = carrinho
+        messages.warning(
+            request,
+            "Um produto removido da loja foi excluído do carrinho.",
         )
 
-        if item:
-            carrinho = request.session.get("carrinho", {})
+    itens = []
+    total = Decimal("0.00")
 
-            chave = str(produto_id)
+    for produto_id, quantidade in carrinho.items():
+        produto_obj = produtos.get(int(produto_id))
+        if produto_obj is None:
+            continue
 
-            carrinho[chave] = carrinho.get(chave, 0) + 1
+        subtotal = produto_obj.preco * quantidade
+        disponivel = (
+            produto_obj.ativa
+            and produto_obj.estoque > 0
+            and quantidade <= produto_obj.estoque
+        )
+        itens.append({
+            "produto": produto_obj,
+            "quantidade": quantidade,
+            "subtotal": subtotal,
+            "disponivel": disponivel,
+        })
+        total += subtotal
 
-            request.session["carrinho"] = carrinho
+    return itens, total
 
-            messages.success(
-                request,
-                f"{item['nome']} foi adicionado ao carrinho."
-            )
 
-    return redirect(
-        request.META.get("HTTP_REFERER", "core:colecoes")
+@require_POST
+def adicionar_carrinho(request, produto_id):
+    produto_obj = get_object_or_404(
+        Roupa,
+        pk=produto_id,
+        ativa=True,
     )
+    carrinho = _carrinho_session(request)
+    chave = str(produto_obj.pk)
+    quantidade_atual = carrinho.get(chave, 0)
 
+    if produto_obj.estoque < 1:
+        messages.error(request, "Este produto está sem estoque.")
+    elif quantidade_atual >= produto_obj.estoque:
+        messages.error(request, "A quantidade solicitada excede o estoque.")
+    else:
+        carrinho[chave] = quantidade_atual + 1
+        request.session["carrinho"] = carrinho
+        messages.success(
+            request,
+            f"{produto_obj.nome} foi adicionado ao carrinho.",
+        )
+
+    return redirect(request.META.get("HTTP_REFERER", "core:colecoes"))
 
 
 def carrinho(request):
-
-    dados = []
-
-    carrinho_atual = request.session.get("carrinho", {})
-
-    total = Decimal("0.00")
-
-    for produto_id, quantidade in carrinho_atual.items():
-
-        item = next(
-            (p for p in PRODUTOS if p["id"] == int(produto_id)),
-            None
-        )
-
-        if item:
-            subtotal = Decimal(item["preco"]) * quantidade
-
-            dados.append({
-                "produto": item,
-                "quantidade": quantidade,
-                "subtotal": subtotal
-            })
-
-            total += subtotal
-
+    itens, total = _itens_carrinho(request)
     return render(request, "carrinho.html", {
-        "itens": dados,
-        "total": total
+        "itens": itens,
+        "total": total,
+        "pode_finalizar": bool(itens) and all(
+            item["disponivel"] for item in itens
+        ),
     })
 
 
-
+@require_POST
 def atualizar_carrinho(request, produto_id):
+    carrinho_atual = _carrinho_session(request)
+    chave = str(produto_id)
+    form = QuantidadeCarrinhoForm(request.POST)
 
-    if request.method == "POST":
+    if not form.is_valid():
+        messages.error(request, "Informe uma quantidade válida.")
+        return redirect("core:carrinho")
 
-        carrinho_atual = request.session.get("carrinho", {})
-
-        quantidade = int(request.POST.get("quantidade", 1))
-
-        if quantidade <= 0:
-            carrinho_atual.pop(str(produto_id), None)
-        else:
-            carrinho_atual[str(produto_id)] = min(quantidade, 20)
-
+    quantidade = form.cleaned_data["quantidade"]
+    if quantidade == 0:
+        carrinho_atual.pop(chave, None)
         request.session["carrinho"] = carrinho_atual
+        messages.success(request, "O produto foi removido do carrinho.")
+        return redirect("core:carrinho")
+
+    produto_obj = get_object_or_404(Roupa, pk=produto_id, ativa=True)
+    if quantidade > produto_obj.estoque:
+        messages.error(
+            request,
+            f"Há somente {produto_obj.estoque} unidade(s) em estoque.",
+        )
+    else:
+        carrinho_atual[chave] = quantidade
+        request.session["carrinho"] = carrinho_atual
+        messages.success(request, "Quantidade atualizada.")
 
     return redirect("core:carrinho")
 
 
-
+@require_POST
 def remover_carrinho(request, produto_id):
-
-    if request.method == "POST":
-
-        carrinho_atual = request.session.get("carrinho", {})
-
-        carrinho_atual.pop(str(produto_id), None)
-
-        request.session["carrinho"] = carrinho_atual
-
+    carrinho_atual = _carrinho_session(request)
+    carrinho_atual.pop(str(produto_id), None)
+    request.session["carrinho"] = carrinho_atual
+    messages.success(request, "O produto foi removido do carrinho.")
     return redirect("core:carrinho")
 
 
-
+@login_required
 def pagamento(request):
-
-    carrinho_atual = request.session.get("carrinho", {})
-
-    if not carrinho_atual:
+    itens, total = _itens_carrinho(request)
+    if not itens:
         messages.info(
             request,
-            "Adicione pelo menos um produto antes de finalizar a compra."
+            "Adicione pelo menos um produto antes de finalizar a compra.",
         )
         return redirect("core:colecoes")
 
-    total = sum(
-        (
-            Decimal(
-                next(
-                    p for p in PRODUTOS
-                    if p["id"] == int(pid)
-                )["preco"]
-            ) * qtd
-            for pid, qtd in carrinho_atual.items()
-        ),
-        Decimal("0.00")
-    )
+    if any(not item["disponivel"] for item in itens):
+        messages.error(
+            request,
+            "Revise a disponibilidade e a quantidade dos produtos no carrinho.",
+        )
+        return redirect("core:carrinho")
 
     form = CompraForm(request.POST or None)
-
     if request.method == "POST" and form.is_valid():
+        pedido = None
+        try:
+            with transaction.atomic():
+                pedido = Pedido.objects.create(
+                    cliente=request.user,
+                    nome_entrega=form.cleaned_data["nome_entrega"],
+                    telefone=form.cleaned_data["telefone"],
+                    endereco_entrega=form.cleaned_data["endereco_entrega"],
+                    status="confirmado",
+                )
 
-        pedido = {
-            "nome": form.cleaned_data["nome_entrega"],
-            "telefone": form.cleaned_data["telefone"],
-            "endereco": form.cleaned_data["endereco_entrega"],
-            "pagamento": request.POST.get("forma_pagamento", "Pix"),
-            "total": str(total)
-        }
+                for linha in itens:
+                    try:
+                        produto_obj = Roupa.objects.get(pk=linha["produto"].pk)
+                    except Roupa.DoesNotExist:
+                        raise ValidationError(
+                            "Um produto do carrinho não está mais disponível."
+                        )
+                    quantidade = linha["quantidade"]
+                    estoque_atualizado = Roupa.objects.filter(
+                        pk=produto_obj.pk,
+                        ativa=True,
+                        estoque__gte=quantidade,
+                    ).update(estoque=F("estoque") - quantidade)
 
-        request.session["ultimo_pedido"] = pedido
+                    if not estoque_atualizado:
+                        raise ValidationError(
+                            f"O estoque de {produto_obj.nome} mudou. "
+                            "Revise o carrinho antes de confirmar."
+                        )
+
+                    ItemPedido.objects.create(
+                        pedido=pedido,
+                        roupa=produto_obj,
+                        quantidade=quantidade,
+                        preco_unitario=produto_obj.preco,
+                    )
+        except ValidationError as erro:
+            messages.error(request, " ".join(erro.messages))
+            return redirect("core:carrinho")
 
         request.session["carrinho"] = {}
-
+        request.session["ultimo_pedido_id"] = pedido.pk
+        messages.success(request, "Seu pedido foi registrado com sucesso.")
         return redirect("core:pedido_confirmado")
 
     return render(request, "pagamento.html", {
         "form": form,
-        "total": total
+        "total": total,
     })
 
 
-
+@login_required
 def pedido_confirmado(request):
-
-    pedido = request.session.get("ultimo_pedido")
-
-    if not pedido:
+    pedido_id = request.session.get("ultimo_pedido_id")
+    if not pedido_id:
         return redirect("core:home")
 
-    return render(
-        request,
-        "pedido_confirmado.html",
-        {"pedido": pedido}
+    pedido = get_object_or_404(
+        Pedido.objects.prefetch_related("itens__roupa"),
+        pk=pedido_id,
+        cliente=request.user,
     )
+    return render(request, "pedido_confirmado.html", {"pedido": pedido})

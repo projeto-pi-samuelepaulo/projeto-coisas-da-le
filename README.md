@@ -1,6 +1,6 @@
 Coisas da Le — Loja virtual
 Projeto acadêmico de uma loja de roupas desenvolvido com Python e Django. O site possui páginas de início, coleções, novidades, detalhes dos produtos, contato, carrinho e finalização demonstrativa de pedido. O layout utiliza HTML e CSS e foi organizado para se adaptar a telas menores.
-Importante: o checkout deste projeto é demonstrativo. Ele não processa pagamentos reais, não se conecta a bancos ou gateways de pagamento e, na implementação atual, os pedidos de demonstração são guardados na sessão do navegador. Não informe dados reais de cartão ou bancários.
+Importante: o checkout deste projeto é demonstrativo. Ele não processa pagamentos reais nem se conecta a bancos ou gateways de pagamento. Os itens do carrinho ficam na sessão; os pedidos e seus itens são persistidos no banco de dados. Não informe dados reais de cartão ou bancários.
 
 1. Requisitos
 - Python 3.10 ou superior (recomendado).
@@ -36,7 +36,7 @@ Contato	/contato/	Informações de atendimento e link de WhatsApp de exemplo.
 Detalhe do produto	/produto/1/	Informações de uma peça; substitua 1 pelo identificador do produto.
 Carrinho	/carrinho/	Lista os itens, permite atualizar quantidades e remover peças.
 Pagamento	/pagamento/	Formulário demonstrativo de entrega e escolha da forma de pagamento.
-Confirmação	/pedido/confirmado/	Resumo do pedido de demonstração.
+Confirmação	/pedido/confirmado/	Resumo do pedido salvo no banco de dados.
 Entrar	/conta/entrar/	Login de usuário.
 Cadastrar	/conta/cadastrar/	Cadastro de usuário.
 Administração	/admin/	Área administrativa do Django.
@@ -60,16 +60,9 @@ coisas-da-le/
 ├── requirements.txt        # Dependências Python
 └── README.md               # Este guia
 5. Como adicionar ou alterar roupas
-Na versão demonstrativa atual, os produtos apresentados nas páginas da loja estão cadastrados na lista PRODUTOS, no arquivo core/catalogo.py.
+As páginas da loja consultam os produtos ativos cadastrados no banco de dados. Use o Admin do Django (`/admin/`) para adicionar roupas e gerenciar preço, tamanho, categoria, estoque, imagem e situação ativa. O carrinho guarda quantidades na sessão, mas consulta os dados atuais do produto no banco.
 
-Cada produto possui os campos id, nome, categoria, preco, tamanho, descricao, cor e imagem. Para adicionar uma peça:
-1. Abra core/catalogo.py no VS Code.
-2. Dentro da lista PRODUTOS, acrescente outro dicionário, usando um id que ainda não exista.
-3. Preencha os dados da roupa e salve o arquivo.
-4. Atualize a página no navegador.
-Os endereços das imagens incluídos no catálogo são exemplos externos e dependem de conexão com a internet. Para usar fotos próprias, configure os arquivos de mídia do Django e atualize os caminhos das imagens.
-
-Observação sobre o banco de dados: o projeto também contém modelos Django em core/models.py, incluindo Roupa, Pedido e ItemPedido. Entretanto, o catálogo exibido pelas páginas e o carrinho demonstrativo usam atualmente a lista de core/catalogo.py e a sessão do navegador. Cadastrar um registro no modelo Roupa pelo Admin, por si só, não adiciona esse produto à lista demonstrativa da loja.
+Para finalizar a compra, o cliente precisa entrar na conta. O pedido e seus itens são persistidos juntos; a disponibilidade é validada novamente, o estoque é reduzido na mesma transação e a tela de confirmação exibe os dados salvos. O pagamento segue demonstrativo e não processa cobranças reais.
 6. Como criar um usuário administrador
 Com o ambiente virtual ativado e as migrações aplicadas, execute:
 python manage.py createsuperuser
@@ -86,7 +79,7 @@ python manage.py test core
 8. Observações e próximos passos
 - Atualize o e-mail, telefone, Instagram e número do WhatsApp de exemplo em templates/contato.html.
 - Os valores e as peças são ilustrativos; confira preços, tamanhos, estoque e imagens antes de uma apresentação.
-- O carrinho usa a sessão do Django. Ele é adequado para demonstração, mas não substitui um sistema de pedidos persistido no banco de dados.
+- O carrinho usa a sessão do Django; os pedidos são persistidos no banco, mas o pagamento continua sendo apenas demonstrativo.
 - A página de pagamento apenas registra uma escolha demonstrativa. Para receber pagamentos reais, seria necessário implementar uma integração segura com um provedor de pagamentos, com credenciais protegidas e validação no servidor.
 - Antes de publicar o site na internet, configure DEBUG, ALLOWED_HOSTS, HTTPS, arquivos estáticos e variáveis secretas de acordo com as recomendações do Django.
 9. Tecnologias utilizadas

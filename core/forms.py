@@ -69,3 +69,7 @@ class CompraForm(forms.Form):
             }
         )
     )
+
+
+class QuantidadeCarrinhoForm(forms.Form):
+    quantidade = forms.IntegerField(min_value=0)
