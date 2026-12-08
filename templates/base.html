@@ -41,7 +41,16 @@
 
                 <span>
                     Olá, {{ user.first_name|default:user.username }}
+                    {% if user.is_staff %}
+                        (Administrador)
+                    {% else %}
+                        (Cliente)
+                    {% endif %}
                 </span>
+
+                {% if user.is_staff %}
+                    <a href="{% url 'admin:index' %}">Administração</a>
+                {% endif %}
 
                 <form method="post" action="{% url 'core:logout' %}">
                     {% csrf_token %}

@@ -1,10 +1,12 @@
 from decimal import Decimal
 
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 
 from .forms import CadastroForm, CompraForm
 from .catalogo import PRODUTOS
@@ -13,6 +15,17 @@ from .catalogo import PRODUTOS
 class ClienteLoginView(LoginView):
     template_name = "registration/login.html"
     authentication_form = AuthenticationForm
+
+    def form_valid(self, form):
+        messages.success(self.request, "Login realizado com sucesso.")
+        return super().form_valid(form)
+
+    def form_invalid(self, form):
+        messages.error(
+            self.request,
+            "Não foi possível entrar. Verifique usuário e senha.",
+        )
+        return super().form_invalid(form)
 
 
 def cadastro(request):
@@ -32,11 +45,24 @@ def cadastro(request):
 
         return redirect("core:home")
 
+    if request.method == "POST":
+        messages.error(
+            request,
+            "Não foi possível concluir o cadastro. Confira os dados informados.",
+        )
+
     return render(
         request,
         "registration/signup.html",
         {"form": form}
     )
+
+
+@require_POST
+def sair(request):
+    logout(request)
+    messages.success(request, "Você saiu da sua conta.")
+    return redirect("core:home")
 
 
 def home(request):
@@ -193,6 +219,7 @@ def remover_carrinho(request, produto_id):
 
 
 
+@login_required
 def pagamento(request):
 
     carrinho_atual = request.session.get("carrinho", {})
@@ -231,6 +258,8 @@ def pagamento(request):
 
         request.session["ultimo_pedido"] = pedido
 
+        request.session["ultimo_pedido_usuario_id"] = request.user.pk
+
         request.session["carrinho"] = {}
 
         return redirect("core:pedido_confirmado")
@@ -242,11 +271,19 @@ def pagamento(request):
 
 
 
+@login_required
 def pedido_confirmado(request):
 
     pedido = request.session.get("ultimo_pedido")
 
-    if not pedido:
+    if (
+        not pedido
+        or request.session.get("ultimo_pedido_usuario_id") != request.user.pk
+    ):
+        messages.error(
+            request,
+            "Você não tem permissão para visualizar este pedido.",
+        )
         return redirect("core:home")
 
     return render(

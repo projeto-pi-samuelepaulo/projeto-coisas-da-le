@@ -24,6 +24,14 @@
         <h1 id="signup-title">Crie sua conta</h1>
         <p class="account-intro">Preencha seus dados para comprar na Coisas da Le.</p>
 
+        {% if messages %}
+        <div class="account-notices" role="status">
+          {% for message in messages %}
+          <p>{{ message }}</p>
+          {% endfor %}
+        </div>
+        {% endif %}
+
         <form method="post" class="account-form">
           {% csrf_token %}
           {% if form.non_field_errors %}
