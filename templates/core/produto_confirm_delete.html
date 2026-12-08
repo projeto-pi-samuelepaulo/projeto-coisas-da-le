@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+
+{% block title %}
+Excluir produto | Coisas da Le
+{% endblock %}
+
+{% block content %}
+
+<main class="account-page">
+    <section class="account-card" aria-labelledby="confirm-delete-title">
+        <p class="account-eyebrow">Administração</p>
+        <h1 id="confirm-delete-title">Excluir produto</h1>
+        <p class="account-intro">
+            Tem certeza de que deseja excluir "{{ produto.nome }}"?
+            Esta ação não pode ser desfeita.
+        </p>
+
+        <form method="post" class="account-form">
+            {% csrf_token %}
+            <button class="btn btn-primary account-submit" type="submit">
+                Confirmar exclusão
+            </button>
+        </form>
+
+        <p class="account-switch">
+            <a href="{% url 'core:produto_detalhe_admin' produto.pk %}">
+                Cancelar e voltar ao produto
+            </a>
+        </p>
+    </section>
+</main>
+
+{% endblock %}

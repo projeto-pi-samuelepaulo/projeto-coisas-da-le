@@ -55,6 +55,7 @@ coisas-da-le/
 ├── static/
 │   └── css/styles.css      # Estilos do site
 ├── templates/              # Páginas HTML
+│   ├── core/                # Telas de gerenciamento de produtos
 │   └── registration/       # Templates de login e cadastro
 ├── manage.py               # Utilitário de comandos do Django
 ├── requirements.txt        # Dependências Python
@@ -74,6 +75,7 @@ Observação sobre o banco de dados: o projeto também contém modelos Django em
 Com o ambiente virtual ativado e as migrações aplicadas, execute:
 python manage.py createsuperuser
 Siga as perguntas do terminal para definir usuário, e-mail (se solicitado) e senha. Depois, inicie o servidor e acesse http://127.0.0.1:8000/admin/.
+As telas de gerenciamento de produtos ficam em http://127.0.0.1:8000/administracao/produtos/. Elas exigem login e as permissões `view_roupa`, `add_roupa`, `change_roupa` ou `delete_roupa`, conforme a operação; o superusuário possui todas. O formulário permite enviar uma imagem e valida os campos antes de salvar.
 7. Comandos úteis
 Verificar problemas de configuração:
 python manage.py check
