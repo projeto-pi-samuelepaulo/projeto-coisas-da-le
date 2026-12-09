@@ -1,8 +1,18 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
 
 from .models import Roupa
+
+
+class LoginForm(AuthenticationForm):
+    error_messages = {
+        "invalid_login": (
+            "Por favor, entre com um nome de usuário e senha corretos. "
+            "Ambos os campos diferenciam maiúsculas de minúsculas."
+        ),
+        "inactive": "Esta conta está inativa.",
+    }
 
 
 class CadastroForm(UserCreationForm):

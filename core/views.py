@@ -4,7 +4,6 @@ from functools import wraps
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required, permission_required
-from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -12,7 +11,7 @@ from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import CadastroForm, CompraForm, RoupaForm
+from .forms import CadastroForm, CompraForm, LoginForm, RoupaForm
 from .models import ItemPedido, Pedido, Roupa
 
 
@@ -37,7 +36,7 @@ def product_permission_required(permission):
 
 class ClienteLoginView(LoginView):
     template_name = "registration/login.html"
-    authentication_form = AuthenticationForm
+    authentication_form = LoginForm
 
 
 class EstoqueIndisponivel(Exception):
