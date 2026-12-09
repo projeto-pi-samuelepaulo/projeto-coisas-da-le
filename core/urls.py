@@ -1,5 +1,4 @@
 from django.urls import path
-from django.contrib.auth.views import LogoutView
 
 from .views import (
     ClienteLoginView,
@@ -14,7 +13,8 @@ from .views import (
     atualizar_carrinho,
     remover_carrinho,
     pagamento,
-    pedido_confirmado
+    pedido_confirmado,
+    sair,
 )
 
 app_name = "core"
@@ -30,6 +30,22 @@ urlpatterns = [
     path("contato/", contato, name="contato"),
 
     path("produto/<int:produto_id>/", produto, name="produto"),
+
+    path("produtos/gerenciar/", produtos_admin, name="produtos_admin"),
+
+    path("produtos/adicionar/", produto_criar, name="produto_criar"),
+
+    path(
+        "produtos/<int:produto_id>/editar/",
+        produto_editar,
+        name="produto_editar",
+    ),
+
+    path(
+        "produtos/<int:produto_id>/excluir/",
+        produto_excluir,
+        name="produto_excluir",
+    ),
 
     path("carrinho/", carrinho, name="carrinho"),
 
@@ -54,7 +70,7 @@ urlpatterns = [
     path("pagamento/", pagamento, name="pagamento"),
 
     path(
-        "pedido/confirmado/",
+        "pedido/confirmado/<int:pedido_id>/",
         pedido_confirmado,
         name="pedido_confirmado"
     ),
@@ -63,5 +79,5 @@ urlpatterns = [
 
     path("conta/cadastrar/", cadastro, name="cadastro"),
 
-    path("conta/sair/", LogoutView.as_view(), name="logout"),
+    path("conta/sair/", sair, name="logout"),
 ]

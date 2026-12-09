@@ -1,9 +1,11 @@
 from decimal import Decimal
+from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -18,6 +20,93 @@ from .models import ItemPedido, Pedido, Roupa
 class ClienteLoginView(LoginView):
     template_name = "registration/login.html"
     authentication_form = AuthenticationForm
+
+    def form_valid(self, form):
+        messages.success(self.request, "Login realizado com sucesso.")
+        return super().form_valid(form)
+
+    def form_invalid(self, form):
+        messages.error(
+            self.request,
+            "Não foi possível entrar. Verifique usuário e senha.",
+        )
+        return super().form_invalid(form)
+
+
+class EstoqueIndisponivel(Exception):
+    pass
+
+
+def _get_cart_session(request):
+    carrinho_original = request.session.get("carrinho", {})
+    carrinho = {}
+
+    if isinstance(carrinho_original, dict):
+        for produto_id, quantidade in carrinho_original.items():
+            try:
+                produto_id = int(produto_id)
+                quantidade = int(quantidade)
+            except (TypeError, ValueError):
+                continue
+
+            if produto_id > 0 and quantidade > 0:
+                carrinho[str(produto_id)] = quantidade
+
+    if carrinho != carrinho_original:
+        request.session["carrinho"] = carrinho
+
+    return carrinho
+
+
+def _get_cart_items(request, lock=False):
+    carrinho = _get_cart_session(request)
+    if not carrinho:
+        return []
+
+    produtos_query = Roupa.objects.filter(
+        pk__in=[int(produto_id) for produto_id in carrinho]
+    )
+    if lock:
+        produtos_query = produtos_query.select_for_update()
+
+    produtos = {
+        str(produto.pk): produto
+        for produto in produtos_query
+    }
+
+    produtos_removidos = set(carrinho) - set(produtos)
+    if produtos_removidos:
+        for produto_id in produtos_removidos:
+            carrinho.pop(produto_id, None)
+        request.session["carrinho"] = carrinho
+        messages.warning(
+            request,
+            "Um ou mais produtos removidos da loja foram retirados do carrinho.",
+        )
+
+    return [
+        {
+            "produto": produtos[produto_id],
+            "quantidade": quantidade,
+            "subtotal": produtos[produto_id].preco * quantidade,
+            "disponivel": (
+                produtos[produto_id].ativa
+                and quantidade <= produtos[produto_id].estoque
+            ),
+            "pode_atualizar": (
+                produtos[produto_id].ativa
+                and produtos[produto_id].estoque > 0
+            ),
+        }
+        for produto_id, quantidade in carrinho.items()
+    ]
+
+
+def _cart_total(itens):
+    return sum(
+        (item["subtotal"] for item in itens),
+        Decimal("0.00"),
+    )
 
 
 def cadastro(request):
@@ -36,6 +125,13 @@ def cadastro(request):
         return redirect("core:home")
 
     return render(request, "registration/signup.html", {"form": form})
+
+
+@require_POST
+def sair(request):
+    logout(request)
+    messages.success(request, "Você saiu da sua conta.")
+    return redirect("core:home")
 
 
 def home(request):

@@ -2,8 +2,12 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.test import override_settings
+from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+from PIL import Image
 
 from .forms import CadastroForm
 from .models import ItemPedido, Pedido, Roupa
@@ -52,6 +56,7 @@ class ContaClienteTests(TestCase):
                 "password1": "UmaSenhaForte-2026",
                 "password2": "UmaSenhaForte-2026",
             },
+            follow=True,
         )
 
         self.assertRedirects(response, reverse("core:home"))
@@ -60,6 +65,7 @@ class ContaClienteTests(TestCase):
         self.assertFalse(usuario.is_staff)
         self.assertFalse(usuario.is_superuser)
         self.assertIn("_auth_user_id", self.client.session)
+        self.assertContains(response, "Bem-vinda, Cliente")
 
     def test_cadastro_invalido_exibe_erros(self):
         response = self.client.post(
@@ -75,6 +81,10 @@ class ContaClienteTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Este campo é obrigatório.")
+        self.assertContains(
+            response,
+            "Não foi possível concluir o cadastro.",
+        )
         self.assertEqual(get_user_model().objects.count(), 0)
 
     def test_login_com_credenciais_validas(self):
@@ -89,10 +99,21 @@ class ContaClienteTests(TestCase):
                 "username": "cliente",
                 "password": "UmaSenhaForte-2026",
             },
+            follow=True,
         )
 
         self.assertRedirects(response, reverse("core:home"))
         self.assertIn("_auth_user_id", self.client.session)
+        self.assertContains(response, "Login realizado com sucesso.")
+
+    def test_login_invalido_exibe_mensagem_de_erro(self):
+        response = self.client.post(
+            reverse("core:login"),
+            {"username": "cliente", "password": "incorreta"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Não foi possível entrar.")
 
     def test_logout_encerra_sessao(self):
         usuario = get_user_model().objects.create_user(
@@ -101,9 +122,10 @@ class ContaClienteTests(TestCase):
         )
         self.client.force_login(usuario)
 
-        response = self.client.post(reverse("core:logout"))
+        response = self.client.post(reverse("core:logout"), follow=True)
 
-        self.assertRedirects(response, reverse("core:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Você saiu da sua conta.")
         self.assertNotIn("_auth_user_id", self.client.session)
 
 

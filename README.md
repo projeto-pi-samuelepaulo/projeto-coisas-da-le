@@ -41,7 +41,6 @@ Entrar	/conta/entrar/	Login de usuário.
 Cadastrar	/conta/cadastrar/	Cadastro de usuário.
 Administração	/admin/	Área administrativa do Django.
 
-
 4. Estrutura principal de pastas
 coisas-da-le/
 ├── config/                 # Configurações e URLs principais do Django
@@ -67,6 +66,7 @@ Para finalizar a compra, o cliente precisa entrar na conta. O pedido e seus iten
 Com o ambiente virtual ativado e as migrações aplicadas, execute:
 python manage.py createsuperuser
 Siga as perguntas do terminal para definir usuário, e-mail (se solicitado) e senha. Depois, inicie o servidor e acesse http://127.0.0.1:8000/admin/.
+O cadastro cria contas de cliente sem privilégios administrativos. O checkout e a confirmação exigem login; a confirmação fica vinculada à conta que iniciou a compra. O Admin exige uma conta marcada como membro da equipe (`is_staff`) e as permissões correspondentes do modelo.
 7. Comandos úteis
 Verificar problemas de configuração:
 python manage.py check

@@ -37,7 +37,7 @@ Carrinho | Coisas da Le
                             <h3>{{ item.produto.nome }}</h3>
 
                             <p>
-                                R$ {{ item.produto.preco }} cada
+                                R$ {{ item.produto.preco|floatformat:2 }} cada
                             </p>
 
                             {% if not item.disponivel %}
@@ -51,9 +51,12 @@ Carrinho | Coisas da Le
                                   action="{% url 'core:atualizar_carrinho' item.produto.id %}"
                                   class="quantity-form">
 
-                                {% csrf_token %}
+                            {% if item.pode_atualizar %}
+                                <form method="post"
+                                      action="{% url 'core:atualizar_carrinho' item.produto.id %}"
+                                      class="quantity-form">
 
-                                <label>Quantidade:</label>
+                                    {% csrf_token %}
 
                                 <input type="number"
                                        name="quantidade"
@@ -61,11 +64,18 @@ Carrinho | Coisas da Le
                                        max="{{ item.produto.estoque }}"
                                        value="{{ item.quantidade }}">
 
-                                <button class="mini-btn" type="submit">
-                                    Atualizar
-                                </button>
+                                    <input type="number"
+                                           name="quantidade"
+                                           min="1"
+                                           max="{{ item.produto.estoque }}"
+                                           value="{{ item.quantidade }}">
 
-                            </form>
+                                    <button class="mini-btn" type="submit">
+                                        Atualizar
+                                    </button>
+
+                                </form>
+                            {% endif %}
 
                             <form method="post"
                                   action="{% url 'core:remover_carrinho' item.produto.id %}">
