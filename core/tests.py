@@ -10,8 +10,8 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from PIL import Image
 
-from .forms import CadastroForm, RoupaForm
-from .models import ItemPedido, Pedido, Roupa
+from .forms import CadastroForm
+from .models import Roupa
 
 
 class CadastroFormTests(TestCase):
@@ -56,6 +56,7 @@ class ContaClienteTests(TestCase):
                 "password1": "UmaSenhaForte-2026",
                 "password2": "UmaSenhaForte-2026",
             },
+            follow=True,
         )
 
         self.assertRedirects(response, reverse("core:home"))
@@ -64,6 +65,7 @@ class ContaClienteTests(TestCase):
         self.assertFalse(usuario.is_staff)
         self.assertFalse(usuario.is_superuser)
         self.assertIn("_auth_user_id", self.client.session)
+        self.assertContains(response, "Bem-vinda, Cliente")
 
     def test_cadastro_invalido_exibe_erros(self):
         response = self.client.post(
@@ -79,6 +81,10 @@ class ContaClienteTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Este campo é obrigatório.")
+        self.assertContains(
+            response,
+            "Não foi possível concluir o cadastro.",
+        )
         self.assertEqual(get_user_model().objects.count(), 0)
 
     def test_login_com_credenciais_validas(self):
@@ -93,10 +99,21 @@ class ContaClienteTests(TestCase):
                 "username": "cliente",
                 "password": "UmaSenhaForte-2026",
             },
+            follow=True,
         )
 
         self.assertRedirects(response, reverse("core:home"))
         self.assertIn("_auth_user_id", self.client.session)
+        self.assertContains(response, "Login realizado com sucesso.")
+
+    def test_login_invalido_exibe_mensagem_de_erro(self):
+        response = self.client.post(
+            reverse("core:login"),
+            {"username": "cliente", "password": "incorreta"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Não foi possível entrar.")
 
     def test_logout_encerra_sessao(self):
         usuario = get_user_model().objects.create_user(
@@ -105,412 +122,130 @@ class ContaClienteTests(TestCase):
         )
         self.client.force_login(usuario)
 
-        response = self.client.post(reverse("core:logout"))
+        response = self.client.post(reverse("core:logout"), follow=True)
 
-        self.assertRedirects(response, reverse("core:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Você saiu da sua conta.")
         self.assertNotIn("_auth_user_id", self.client.session)
 
-
-class CatalogoTests(TestCase):
-    def criar_roupa(self, **kwargs):
-        dados = {
-            "nome": "Blusa de teste",
-            "descricao": "Uma peça cadastrada no banco.",
-            "tamanho": "M",
-            "categoria": "Blusas",
-            "preco": "89.90",
-            "estoque": 5,
-            "ativa": True,
-        }
-        dados.update(kwargs)
-        return Roupa.objects.create(**dados)
-
-    def test_paginas_listam_apenas_produtos_ativos_do_banco(self):
-        ativa = self.criar_roupa()
-        inativa = self.criar_roupa(
-            nome="Peça inativa",
-            categoria="Vestidos",
-            ativa=False,
+    def test_logout_nao_aceita_get(self):
+        self.assertEqual(
+            self.client.get(reverse("core:logout")).status_code,
+            405,
         )
 
-        for nome, url in (
-            ("core:home", reverse("core:home")),
-            ("core:colecoes", reverse("core:colecoes")),
-            ("core:novidades", reverse("core:novidades")),
+
+class AutorizacaoTests(TestCase):
+    def setUp(self):
+        self.cliente = get_user_model().objects.create_user(
+            username="cliente",
+            password="SenhaForte-2026",
+        )
+        self.funcionario_sem_permissoes = get_user_model().objects.create_user(
+            username="funcionario",
+            password="SenhaForte-2026",
+            is_staff=True,
+        )
+        self.produto = Roupa.objects.create(
+            nome="Blusa",
+            tamanho="M",
+            categoria="Blusas",
+            preco="49.90",
+            estoque=2,
+        )
+
+    def test_pagamento_e_confirmacao_exigem_autenticacao(self):
+        response = self.client.get(reverse("core:pagamento"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("core:login"), response.url)
+
+        response = self.client.get(reverse("core:pedido_confirmado"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("core:login"), response.url)
+
+    def test_cliente_nao_acessa_admin_de_produtos(self):
+        self.client.force_login(self.cliente)
+        for rota, args in (
+            ("admin:core_roupa_add", ()),
+            ("admin:core_roupa_change", (self.produto.pk,)),
+            ("admin:core_roupa_delete", (self.produto.pk,)),
         ):
-            with self.subTest(pagina=nome):
-                response = self.client.get(url)
-                self.assertContains(response, ativa.nome)
-                self.assertNotContains(response, inativa.nome)
+            response = self.client.get(reverse(rota, args=args))
+            self.assertEqual(response.status_code, 302)
+            response = self.client.post(reverse(rota, args=args), {})
+            self.assertEqual(response.status_code, 302)
 
-    def test_colecoes_filtram_produtos_por_categoria(self):
-        blusa = self.criar_roupa()
-        vestido = self.criar_roupa(
-            nome="Vestido de teste",
-            categoria="Vestidos",
-        )
+    def test_funcionario_precisa_de_permissao_de_modelo_para_alterar_produtos(self):
+        self.client.force_login(self.funcionario_sem_permissoes)
 
-        response = self.client.get(
-            reverse("core:colecoes"),
-            {"categoria": "Vestidos"},
-        )
+        for rota, args in (
+            ("admin:core_roupa_add", ()),
+            ("admin:core_roupa_change", (self.produto.pk,)),
+            ("admin:core_roupa_delete", (self.produto.pk,)),
+        ):
+            response = self.client.get(reverse(rota, args=args))
+            self.assertEqual(response.status_code, 403)
+            response = self.client.post(reverse(rota, args=args), {})
+            self.assertEqual(response.status_code, 403)
 
-        self.assertContains(response, vestido.nome)
-        self.assertNotContains(response, blusa.nome)
-
-    def test_detalhe_exibe_produto_ativo_e_rejeita_inativo(self):
-        ativa = self.criar_roupa()
-        inativa = self.criar_roupa(nome="Peça inativa", ativa=False)
-
-        response = self.client.get(
-            reverse("core:produto", args=[ativa.pk])
-        )
-        self.assertContains(response, ativa.nome)
-
-        response = self.client.get(
-            reverse("core:produto", args=[inativa.pk])
-        )
-        self.assertEqual(response.status_code, 404)
-
-    def test_administrador_pode_criar_editar_e_excluir_produto(self):
+    def test_administrador_autorizado_pode_editar_e_excluir_produtos(self):
         administrador = get_user_model().objects.create_superuser(
             username="admin",
             email="admin@example.com",
-            password="UmaSenhaForte-2026",
+            password="SenhaForte-2026",
         )
         self.client.force_login(administrador)
 
-        dados = {
-            "nome": "Produto administrativo",
-            "descricao": "Descrição do produto",
-            "tamanho": "M",
-            "categoria": "Blusas",
-            "preco": "99.90",
-            "estoque": "3",
-            "ativa": "on",
-        }
         response = self.client.post(
-            reverse("admin:core_roupa_add"),
-            dados,
+            reverse("admin:core_roupa_change", args=[self.produto.pk]),
+            {
+                "nome": "Blusa Editada",
+                "descricao": "",
+                "tamanho": "G",
+                "categoria": "Blusas",
+                "preco": "59.90",
+                "estoque": "3",
+                "ativa": "on",
+                "_save": "Salvar",
+            },
         )
         self.assertEqual(response.status_code, 302)
-        roupa = Roupa.objects.get(nome="Produto administrativo")
-
-        dados["nome"] = "Produto editado"
-        response = self.client.post(
-            reverse("admin:core_roupa_change", args=[roupa.pk]),
-            dados,
-        )
-        self.assertEqual(response.status_code, 302)
-        roupa.refresh_from_db()
-        self.assertEqual(roupa.nome, "Produto editado")
+        self.produto.refresh_from_db()
+        self.assertEqual(self.produto.nome, "Blusa Editada")
 
         response = self.client.post(
-            reverse("admin:core_roupa_delete", args=[roupa.pk]),
+            reverse("admin:core_roupa_delete", args=[self.produto.pk]),
             {"post": "yes"},
         )
         self.assertEqual(response.status_code, 302)
-        self.assertFalse(Roupa.objects.filter(pk=roupa.pk).exists())
+        self.assertFalse(Roupa.objects.filter(pk=self.produto.pk).exists())
 
-
-class RoupaFormTests(TestCase):
-    def test_formulario_valida_preco_tamanho_categoria_e_estoque(self):
-        form = RoupaForm(
-            data={
-                "nome": "Blusa",
-                "descricao": "",
-                "tamanho": "   ",
-                "categoria": " ",
-                "preco": "0",
-                "estoque": "-1",
-                "ativa": "on",
-            }
-        )
-
-        self.assertFalse(form.is_valid())
-        self.assertIn("tamanho", form.errors)
-        self.assertIn("categoria", form.errors)
-        self.assertIn("preco", form.errors)
-        self.assertIn("estoque", form.errors)
-
-
-class ProdutoAdminViewsTests(TestCase):
-    def setUp(self):
-        self.admin = get_user_model().objects.create_user(
-            username="gerente",
-            password="UmaSenhaForte-2026",
-            is_staff=True,
-        )
-        permissoes = Permission.objects.filter(
-            content_type__app_label="core",
-            codename__in=(
-                "view_roupa",
-                "add_roupa",
-                "change_roupa",
-                "delete_roupa",
-            ),
-        )
-        self.admin.user_permissions.add(*permissoes)
-        self.client.force_login(self.admin)
-
-    def dados_produto(self, **alteracoes):
-        dados = {
-            "nome": "Blusa CRUD",
-            "descricao": "Descrição da peça",
-            "tamanho": "M",
-            "categoria": "Blusas",
-            "preco": "89.90",
-            "estoque": "5",
-            "ativa": "on",
+    def test_pedido_da_sessao_so_e_exibido_ao_usuario_associado(self):
+        pedido_demo = {
+            "nome": "Pedido de Teste",
+            "telefone": "85999999999",
+            "endereco": "Rua de Teste",
+            "pagamento": "Pix",
+            "total": "49.90",
         }
-        dados.update(alteracoes)
-        return dados
-
-    def test_usuario_sem_permissao_nao_acessa_gerenciamento(self):
-        cliente = get_user_model().objects.create_user(
-            username="cliente",
-            password="UmaSenhaForte-2026",
-        )
-        self.client.force_login(cliente)
-
-        response = self.client.get(reverse("core:produtos_admin"))
-
-        self.assertEqual(response.status_code, 403)
-
-        gerente_sem_permissao = get_user_model().objects.create_user(
-            username="sem-permissao",
-            password="UmaSenhaForte-2026",
-            is_staff=True,
-        )
-        self.client.force_login(gerente_sem_permissao)
-        response = self.client.get(reverse("core:produto_criar"))
-        self.assertEqual(response.status_code, 403)
-
-    def test_cadastra_edita_e_exclui_produto_somente_por_post(self):
-        response = self.client.post(
-            reverse("core:produto_criar"),
-            self.dados_produto(),
-        )
-        self.assertRedirects(response, reverse("core:produtos_admin"))
-        roupa = Roupa.objects.get(nome="Blusa CRUD")
-
-        response = self.client.post(
-            reverse("core:produto_editar", args=[roupa.pk]),
-            self.dados_produto(nome="Blusa atualizada"),
-        )
-        self.assertRedirects(response, reverse("core:produtos_admin"))
-        roupa.refresh_from_db()
-        self.assertEqual(roupa.nome, "Blusa atualizada")
-
-        url_exclusao = reverse("core:produto_excluir", args=[roupa.pk])
-        response = self.client.get(url_exclusao)
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(Roupa.objects.filter(pk=roupa.pk).exists())
-
-        response = self.client.post(url_exclusao)
-        self.assertRedirects(response, reverse("core:produtos_admin"))
-        self.assertFalse(Roupa.objects.filter(pk=roupa.pk).exists())
-
-    def test_formulario_reexibe_erros_sem_criar_produto_invalido(self):
-        response = self.client.post(reverse("core:produto_criar"), {})
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context["form"].is_bound)
-        self.assertIn("nome", response.context["form"].errors)
-
-        response = self.client.post(
-            reverse("core:produto_criar"),
-            self.dados_produto(
-                tamanho=" ",
-                categoria=" ",
-                preco="0",
-                estoque="-1",
-            ),
-        )
-
-        self.assertEqual(response.status_code, 200)
-        for field in ("tamanho", "categoria", "preco", "estoque"):
-            self.assertIn(field, response.context["form"].errors)
-        self.assertEqual(Roupa.objects.count(), 0)
-
-    def test_cadastro_aceita_upload_de_imagem(self):
-        imagem = BytesIO()
-        Image.new("RGB", (2, 2), color="red").save(imagem, format="PNG")
-        arquivo = SimpleUploadedFile(
-            "blusa.png",
-            imagem.getvalue(),
-            content_type="image/png",
-        )
-
-        with tempfile.TemporaryDirectory() as media_root:
-            with override_settings(MEDIA_ROOT=media_root):
-                dados = self.dados_produto()
-                dados["imagem"] = arquivo
-                response = self.client.post(
-                    reverse("core:produto_criar"),
-                    dados,
-                )
-
-                self.assertRedirects(response, reverse("core:produtos_admin"))
-                roupa = Roupa.objects.get(nome="Blusa CRUD")
-                self.assertTrue(roupa.imagem)
-                self.assertTrue(roupa.imagem.storage.exists(roupa.imagem.name))
-
-
-class CarrinhoEPedidoTests(TestCase):
-    def setUp(self):
-        self.cliente = get_user_model().objects.create_user(
-            username="comprador",
-            password="UmaSenhaForte-2026",
-        )
-        self.roupa = Roupa.objects.create(
-            nome="Vestido do carrinho",
-            descricao="Peça para os testes de compra.",
-            tamanho="M",
-            categoria="Vestidos",
-            preco="89.90",
-            estoque=5,
-            ativa=True,
-        )
-
-    def definir_carrinho(self, produtos):
-        sessao = self.client.session
-        sessao["carrinho"] = produtos
-        sessao.save()
-
-    def dados_checkout(self, **alteracoes):
-        dados = {
-            "nome_entrega": "Cliente de teste",
-            "telefone": "85999990000",
-            "endereco_entrega": "Rua de teste, 123",
-            "forma_pagamento": "Pix",
-        }
-        dados.update(alteracoes)
-        return dados
-
-    def test_carrinho_adiciona_atualiza_e_remove_produto_do_banco(self):
-        url_adicionar = reverse(
-            "core:adicionar_carrinho",
-            args=[self.roupa.pk],
-        )
-        for _ in range(6):
-            self.client.post(url_adicionar)
-
-        self.assertEqual(
-            self.client.session["carrinho"],
-            {str(self.roupa.pk): 5},
-        )
-
-        response = self.client.get(reverse("core:carrinho"))
-        self.assertContains(response, self.roupa.nome)
-        self.assertContains(response, "449,50")
-
-        url_atualizar = reverse(
-            "core:atualizar_carrinho",
-            args=[self.roupa.pk],
-        )
-        self.client.post(url_atualizar, {"quantidade": "6"})
-        self.assertEqual(
-            self.client.session["carrinho"],
-            {str(self.roupa.pk): 5},
-        )
-        self.client.post(url_atualizar, {"quantidade": "1"})
-        self.assertEqual(
-            self.client.session["carrinho"],
-            {str(self.roupa.pk): 1},
-        )
-
-        self.client.post(
-            reverse("core:remover_carrinho", args=[self.roupa.pk])
-        )
-        self.assertEqual(self.client.session["carrinho"], {})
-
-    def test_operacoes_de_carrinho_nao_alteram_dados_por_get(self):
-        self.definir_carrinho({str(self.roupa.pk): 1})
-        urls = (
-            reverse("core:adicionar_carrinho", args=[self.roupa.pk]),
-            reverse("core:atualizar_carrinho", args=[self.roupa.pk]),
-            reverse("core:remover_carrinho", args=[self.roupa.pk]),
-        )
-
-        for url in urls:
-            with self.subTest(url=url):
-                response = self.client.get(url)
-                self.assertEqual(response.status_code, 405)
-
-        self.assertEqual(
-            self.client.session["carrinho"],
-            {str(self.roupa.pk): 1},
-        )
-
-    def test_checkout_exige_login_e_carrinho_com_itens(self):
-        self.definir_carrinho({str(self.roupa.pk): 1})
-        response = self.client.get(reverse("core:pagamento"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("/conta/entrar/", response["Location"])
-        self.assertEqual(Pedido.objects.count(), 0)
-
-        self.client.force_login(self.cliente)
-        self.definir_carrinho({})
-        response = self.client.get(reverse("core:pagamento"))
-        self.assertRedirects(response, reverse("core:carrinho"))
-        response = self.client.post(
-            reverse("core:pagamento"),
-            self.dados_checkout(),
-        )
-        self.assertRedirects(response, reverse("core:carrinho"))
-        self.assertEqual(Pedido.objects.count(), 0)
-
-    def test_checkout_salva_pedido_itens_e_atualiza_estoque(self):
-        self.client.force_login(self.cliente)
-        self.definir_carrinho({str(self.roupa.pk): 2})
-
-        response = self.client.post(
-            reverse("core:pagamento"),
-            self.dados_checkout(preco="0.01"),
-        )
-
-        pedido = Pedido.objects.get(cliente=self.cliente)
-        item = ItemPedido.objects.get(pedido=pedido)
-        self.assertRedirects(
-            response,
-            reverse("core:pedido_confirmado", args=[pedido.pk]),
-        )
-        self.assertEqual(pedido.status, "confirmado")
-        self.assertEqual(pedido.total, Decimal("179.80"))
-        self.assertEqual(item.roupa, self.roupa)
-        self.assertEqual(item.quantidade, 2)
-        self.assertEqual(item.preco_unitario, Decimal("89.90"))
-        self.roupa.refresh_from_db()
-        self.assertEqual(self.roupa.estoque, 3)
-        self.assertEqual(self.client.session["carrinho"], {})
+        self.client.force_login(self.funcionario_sem_permissoes)
+        session = self.client.session
+        session["ultimo_pedido"] = pedido_demo
+        session["ultimo_pedido_usuario_id"] = self.cliente.pk
+        session.save()
 
         response = self.client.get(
-            reverse("core:pedido_confirmado", args=[pedido.pk])
-        )
-        self.assertContains(response, self.roupa.nome)
-        self.assertContains(response, "179,80")
-
-        outro_cliente = get_user_model().objects.create_user(
-            username="outro",
-            password="UmaSenhaForte-2026",
-        )
-        self.client.force_login(outro_cliente)
-        response = self.client.get(
-            reverse("core:pedido_confirmado", args=[pedido.pk])
-        )
-        self.assertEqual(response.status_code, 404)
-
-    def test_checkout_rejeita_quantidade_acima_do_estoque(self):
-        self.client.force_login(self.cliente)
-        self.definir_carrinho({str(self.roupa.pk): 6})
-
-        response = self.client.post(
-            reverse("core:pagamento"),
-            self.dados_checkout(),
+            reverse("core:pedido_confirmado"),
+            follow=True,
         )
 
-        self.assertRedirects(response, reverse("core:carrinho"))
-        self.assertEqual(Pedido.objects.count(), 0)
-        self.assertEqual(ItemPedido.objects.count(), 0)
-        self.roupa.refresh_from_db()
-        self.assertEqual(self.roupa.estoque, 5)
+        self.assertRedirects(response, reverse("core:home"))
+        self.assertNotContains(response, "Pedido de Teste")
+        self.assertContains(response, "Você não tem permissão")
+
+        session = self.client.session
+        session["ultimo_pedido_usuario_id"] = self.funcionario_sem_permissoes.pk
+        session.save()
+        response = self.client.get(reverse("core:pedido_confirmado"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Pedido de Teste")

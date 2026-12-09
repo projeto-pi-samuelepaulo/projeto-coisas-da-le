@@ -1,5 +1,4 @@
 from django.urls import path
-from django.contrib.auth.views import LogoutView
 
 from .views import (
     ClienteLoginView,
@@ -15,10 +14,7 @@ from .views import (
     remover_carrinho,
     pagamento,
     pedido_confirmado,
-    produtos_admin,
-    produto_criar,
-    produto_editar,
-    produto_excluir,
+    sair,
 )
 
 app_name = "core"
@@ -83,5 +79,5 @@ urlpatterns = [
 
     path("conta/cadastrar/", cadastro, name="cadastro"),
 
-    path("conta/sair/", LogoutView.as_view(), name="logout"),
+    path("conta/sair/", sair, name="logout"),
 ]

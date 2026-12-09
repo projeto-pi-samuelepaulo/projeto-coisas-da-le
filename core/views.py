@@ -2,15 +2,12 @@ from decimal import Decimal
 from functools import wraps
 
 from django.contrib import messages
-from django.contrib.auth import login
-from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
-from django.core.exceptions import PermissionDenied
-from django.db import transaction
-from django.db.models import F
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_http_methods, require_POST
+from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 
 from .forms import CadastroForm, CompraForm, RoupaForm
 from .models import ItemPedido, Pedido, Roupa
@@ -38,6 +35,17 @@ def product_permission_required(permission):
 class ClienteLoginView(LoginView):
     template_name = "registration/login.html"
     authentication_form = AuthenticationForm
+
+    def form_valid(self, form):
+        messages.success(self.request, "Login realizado com sucesso.")
+        return super().form_valid(form)
+
+    def form_invalid(self, form):
+        messages.error(
+            self.request,
+            "Não foi possível entrar. Verifique usuário e senha.",
+        )
+        return super().form_invalid(form)
 
 
 class EstoqueIndisponivel(Exception):
@@ -133,11 +141,24 @@ def cadastro(request):
 
         return redirect("core:home")
 
+    if request.method == "POST":
+        messages.error(
+            request,
+            "Não foi possível concluir o cadastro. Confira os dados informados.",
+        )
+
     return render(
         request,
         "registration/signup.html",
         {"form": form}
     )
+
+
+@require_POST
+def sair(request):
+    logout(request)
+    messages.success(request, "Você saiu da sua conta.")
+    return redirect("core:home")
 
 
 def home(request):
@@ -336,8 +357,8 @@ def remover_carrinho(request, produto_id):
     return redirect("core:carrinho")
 
 
+
 @login_required
-@require_http_methods(["GET", "POST"])
 def pagamento(request):
     itens = _get_cart_items(request)
     if not itens:
@@ -413,6 +434,8 @@ def pagamento(request):
             )
             return redirect("core:carrinho")
 
+        request.session["ultimo_pedido_usuario_id"] = request.user.pk
+
         request.session["carrinho"] = {}
         request.session["ultimo_pedido"] = {
             "id": pedido.pk,
@@ -427,17 +450,21 @@ def pagamento(request):
     })
 
 
+
 @login_required
-def pedido_confirmado(request, pedido_id):
-    pedido = get_object_or_404(
-        Pedido.objects.prefetch_related("itens__roupa"),
-        pk=pedido_id,
-        cliente=request.user,
-    )
-    ultimo_pedido = request.session.get("ultimo_pedido", {})
-    forma_pagamento = ""
-    if isinstance(ultimo_pedido, dict) and ultimo_pedido.get("id") == pedido.pk:
-        forma_pagamento = ultimo_pedido.get("forma_pagamento", "")
+def pedido_confirmado(request):
+
+    pedido = request.session.get("ultimo_pedido")
+
+    if (
+        not pedido
+        or request.session.get("ultimo_pedido_usuario_id") != request.user.pk
+    ):
+        messages.error(
+            request,
+            "Você não tem permissão para visualizar este pedido.",
+        )
+        return redirect("core:home")
 
     return render(
         request,
