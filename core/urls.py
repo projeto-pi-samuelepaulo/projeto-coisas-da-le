@@ -5,6 +5,10 @@ from .views import (
     cadastro,
     home,
     produto,
+    produto_criar,
+    produto_editar,
+    produto_excluir,
+    produtos_admin,
     colecoes,
     novidades,
     contato,
@@ -73,6 +77,11 @@ urlpatterns = [
         "pedido/confirmado/<int:pedido_id>/",
         pedido_confirmado,
         name="pedido_confirmado"
+    ),
+    path(
+        "pedido/confirmado/",
+        pedido_confirmado,
+        name="pedido_confirmado",
     ),
 
     path("conta/entrar/", ClienteLoginView.as_view(), name="login"),
