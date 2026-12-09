@@ -115,6 +115,21 @@ class ContaClienteTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Não foi possível entrar.")
 
+    def test_login_com_credenciais_invalidas_nao_autentica(self):
+        get_user_model().objects.create_user(
+            username="cliente",
+            password="UmaSenhaForte-2026",
+        )
+
+        response = self.client.post(
+            reverse("core:login"),
+            {"username": "cliente", "password": "senha-incorreta"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Por favor, entre com um nome de usuário")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def test_logout_encerra_sessao(self):
         usuario = get_user_model().objects.create_user(
             username="cliente",
@@ -127,6 +142,18 @@ class ContaClienteTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Você saiu da sua conta.")
         self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_logout_por_get_nao_executa_alteracao(self):
+        usuario = get_user_model().objects.create_user(
+            username="cliente",
+            password="UmaSenhaForte-2026",
+        )
+        self.client.force_login(usuario)
+
+        response = self.client.get(reverse("core:logout"))
+
+        self.assertEqual(response.status_code, 405)
+        self.assertIn("_auth_user_id", self.client.session)
 
 
 class CarrinhoEPedidosTests(TestCase):
@@ -371,4 +398,75 @@ class CarrinhoEPedidosTests(TestCase):
 
         response = self.client.get(reverse("core:pedido_confirmado"))
 
+        self.assertRedirects(response, reverse("core:carrinho"))
+        self.assertEqual(Pedido.objects.count(), 0)
+        self.assertEqual(ItemPedido.objects.count(), 0)
+        self.roupa.refresh_from_db()
+        self.assertEqual(self.roupa.estoque, 5)
+
+    def test_produto_inativo_nao_pode_ser_adicionado_ao_carrinho(self):
+        inativa = Roupa.objects.create(
+            nome="Produto inativo",
+            descricao="Peça indisponível.",
+            tamanho="M",
+            categoria="Blusas",
+            preco="79.90",
+            estoque=3,
+            ativa=False,
+        )
+
+        response = self.client.post(
+            reverse("core:adicionar_carrinho", args=[inativa.pk])
+        )
+
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.client.session.get("carrinho", {}), {})
+
+    def test_produto_inexistente_nao_pode_ser_adicionado_ao_carrinho(self):
+        response = self.client.post(
+            reverse("core:adicionar_carrinho", args=[999999])
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.client.session.get("carrinho", {}), {})
+
+    def test_atualizacao_rejeita_quantidade_invalida_e_zero(self):
+        self.definir_carrinho({str(self.roupa.pk): 1})
+        url = reverse("core:atualizar_carrinho", args=[self.roupa.pk])
+
+        for quantidade in ("abc", "0", "-2"):
+            with self.subTest(quantidade=quantidade):
+                response = self.client.post(url, {"quantidade": quantidade})
+                self.assertRedirects(response, reverse("core:carrinho"))
+
+        self.assertEqual(
+            self.client.session["carrinho"],
+            {str(self.roupa.pk): 1},
+        )
+
+    def test_produto_sem_estoque_nao_pode_ser_adicionado(self):
+        self.roupa.estoque = 0
+        self.roupa.save()
+
+        response = self.client.post(
+            reverse("core:adicionar_carrinho", args=[self.roupa.pk])
+        )
+
+        self.assertRedirects(response, reverse("core:colecoes"))
+        self.assertEqual(self.client.session.get("carrinho", {}), {})
+
+    def test_preco_negativo_e_rejeitado_no_formulario(self):
+        form = RoupaForm(
+            data={
+                "nome": "Produto com preço inválido",
+                "descricao": "Teste de validação",
+                "tamanho": "M",
+                "categoria": "Blusas",
+                "preco": "-10.00",
+                "estoque": "0",
+                "ativa": "on",
+            }
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("preco", form.errors)
