@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+
+{% block title %}Erro interno | Coisas da Le{% endblock %}
+
+{% block content %}
+<main class="page">
+    <div class="container">
+        <section class="account-card">
+            <h1>Erro interno</h1>
+            <p class="account-intro">
+                Ocorreu um problema ao processar sua solicitação. Tente novamente.
+            </p>
+            <a class="btn btn-primary" href="{% url 'core:home' %}">Voltar à loja</a>
+        </section>
+    </div>
+</main>
+{% endblock %}

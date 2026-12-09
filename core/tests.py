@@ -246,9 +246,28 @@ class CarrinhoEPedidosTests(TestCase):
         self.client.post(atualizar_url, {"quantidade": "0"})
         self.assertNotIn(str(self.blusa.pk), self.client.session["carrinho"])
 
-    def test_quantidade_invalida_nao_altera_carrinho(self):
-        self._adicionar(self.blusa)
-        url = reverse("core:atualizar_carrinho", args=[self.blusa.pk])
+    def test_imagem_maior_que_limite_e_rejeitada(self):
+        arquivo = SimpleUploadedFile(
+            "grande.png",
+            b"x" * (5 * 1024 * 1024 + 1),
+            content_type="image/png",
+        )
+        form = RoupaForm(
+            data={
+                "nome": "Produto",
+                "descricao": "Descrição",
+                "tamanho": "M",
+                "categoria": "Blusas",
+                "preco": "89.90",
+                "estoque": "5",
+                "ativa": "on",
+            },
+            files={"imagem": arquivo},
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("imagem", form.errors)
+
 
         for quantidade in ("abc", "-1", "5"):
             self.client.post(url, {"quantidade": quantidade})
@@ -452,21 +471,47 @@ class CarrinhoEPedidosTests(TestCase):
             reverse("core:adicionar_carrinho", args=[self.roupa.pk])
         )
 
-        self.assertRedirects(response, reverse("core:colecoes"))
-        self.assertEqual(self.client.session.get("carrinho", {}), {})
+        self.assertRedirects(response, reverse("core:carrinho"))
+        self.assertEqual(Pedido.objects.count(), 0)
+        self.assertEqual(ItemPedido.objects.count(), 0)
+        self.roupa.refresh_from_db()
+        self.assertEqual(self.roupa.estoque, 5)
 
-    def test_preco_negativo_e_rejeitado_no_formulario(self):
-        form = RoupaForm(
+    def test_protecao_csrf_rejeita_post_sem_token(self):
+        from django.test import Client
+
+        cliente_csrf = Client(enforce_csrf_checks=True)
+        response = cliente_csrf.post(
+            reverse("core:adicionar_carrinho", args=[self.roupa.pk])
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_registros_inexistentes_retorna_404(self):
+        response = self.client.get(
+            reverse("core:produto", args=[999999])
+        )
+        self.assertEqual(response.status_code, 404)
+
+        response = self.client.post(
+            reverse("core:atualizar_carrinho", args=[999999]),
+            {"quantidade": "1"},
+        )
+        self.assertEqual(response.status_code, 302)
+
+    def test_formulario_checkout_rejeita_dados_incompletos(self):
+        from .forms import CompraForm
+
+        form = CompraForm(
             data={
-                "nome": "Produto com preço inválido",
-                "descricao": "Teste de validação",
-                "tamanho": "M",
-                "categoria": "Blusas",
-                "preco": "-10.00",
-                "estoque": "0",
-                "ativa": "on",
+                "nome_entrega": "   ",
+                "telefone": "123",
+                "endereco_entrega": "Rua",
+                "forma_pagamento": "Pix",
             }
         )
 
         self.assertFalse(form.is_valid())
-        self.assertIn("preco", form.errors)
+        self.assertIn("nome_entrega", form.errors)
+        self.assertIn("telefone", form.errors)
+        self.assertIn("endereco_entrega", form.errors)

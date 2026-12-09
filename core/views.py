@@ -7,9 +7,10 @@ from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.views import LoginView
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, ProtectedError
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import CadastroForm, CompraForm, LoginForm, RoupaForm
 from .models import ItemPedido, Pedido, Roupa
@@ -209,10 +210,18 @@ def _itens_carrinho(request):
     itens = []
     total = Decimal("0.00")
 
-    for produto_id, quantidade in carrinho.items():
-        produto_obj = produtos.get(int(produto_id))
-        if produto_obj is None:
-            continue
+    if request.method == "POST":
+        nome = roupa.nome
+        try:
+            roupa.delete()
+        except ProtectedError:
+            messages.error(
+                request,
+                f'O produto "{nome}" não pode ser excluído porque possui pedidos vinculados.',
+            )
+            return redirect("core:produtos_admin")
+        messages.success(request, f'O produto "{nome}" foi excluído.')
+        return redirect("core:produtos_admin")
 
         subtotal = produto_obj.preco * quantidade
         disponivel = (
@@ -254,7 +263,15 @@ def adicionar_carrinho(request, produto_id):
             f"{produto_obj.nome} foi adicionado ao carrinho.",
         )
 
-    return redirect(request.META.get("HTTP_REFERER", "core:colecoes"))
+    origem = request.META.get("HTTP_REFERER")
+    if url_has_allowed_host_and_scheme(
+        origem,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(origem)
+
+    return redirect("core:colecoes")
 
 
 def carrinho(request):
@@ -390,4 +407,24 @@ def pedido_confirmado(request):
         pk=pedido_id,
         cliente=request.user,
     )
-    return render(request, "pedido_confirmado.html", {"pedido": pedido})
+    ultimo_pedido = request.session.get("ultimo_pedido", {})
+    forma_pagamento = ""
+    if isinstance(ultimo_pedido, dict) and ultimo_pedido.get("id") == pedido.pk:
+        forma_pagamento = ultimo_pedido.get("forma_pagamento", "")
+
+    return render(
+        request,
+        "pedido_confirmado.html",
+        {
+            "pedido": pedido,
+            "forma_pagamento": forma_pagamento,
+        },
+    )
+
+
+def erro404(request, exception):
+    return render(request, "404.html", status=404)
+
+
+def erro500(request):
+    return render(request, "500.html", status=500)
