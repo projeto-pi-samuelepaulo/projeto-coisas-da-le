@@ -8,8 +8,9 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, ProtectedError
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import CadastroForm, CompraForm, RoupaForm
@@ -254,7 +255,14 @@ def produto_excluir(request, produto_id):
 
     if request.method == "POST":
         nome = roupa.nome
-        roupa.delete()
+        try:
+            roupa.delete()
+        except ProtectedError:
+            messages.error(
+                request,
+                f'O produto "{nome}" não pode ser excluído porque possui pedidos vinculados.',
+            )
+            return redirect("core:produtos_admin")
         messages.success(request, f'O produto "{nome}" foi excluído.')
         return redirect("core:produtos_admin")
 
@@ -282,7 +290,15 @@ def adicionar_carrinho(request, produto_id):
             f"{produto.nome} foi adicionado ao carrinho.",
         )
 
-    return redirect(request.META.get("HTTP_REFERER", "core:colecoes"))
+    origem = request.META.get("HTTP_REFERER")
+    if url_has_allowed_host_and_scheme(
+        origem,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(origem)
+
+    return redirect("core:colecoes")
 
 
 def carrinho(request):
@@ -447,3 +463,11 @@ def pedido_confirmado(request, pedido_id):
             "forma_pagamento": forma_pagamento,
         },
     )
+
+
+def erro404(request, exception):
+    return render(request, "404.html", status=404)
+
+
+def erro500(request):
+    return render(request, "500.html", status=500)

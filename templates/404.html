@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+
+{% block title %}Página não encontrada | Coisas da Le{% endblock %}
+
+{% block content %}
+<main class="page">
+    <div class="container">
+        <section class="account-card">
+            <h1>Página não encontrada</h1>
+            <p class="account-intro">
+                O endereço solicitado não existe ou o registro foi removido.
+            </p>
+            <a class="btn btn-primary" href="{% url 'core:home' %}">Voltar à loja</a>
+        </section>
+    </div>
+</main>
+{% endblock %}

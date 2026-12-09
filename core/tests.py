@@ -233,6 +233,28 @@ class RoupaFormTests(TestCase):
         self.assertIn("preco", form.errors)
         self.assertIn("estoque", form.errors)
 
+    def test_imagem_maior_que_limite_e_rejeitada(self):
+        arquivo = SimpleUploadedFile(
+            "grande.png",
+            b"x" * (5 * 1024 * 1024 + 1),
+            content_type="image/png",
+        )
+        form = RoupaForm(
+            data={
+                "nome": "Produto",
+                "descricao": "Descrição",
+                "tamanho": "M",
+                "categoria": "Blusas",
+                "preco": "89.90",
+                "estoque": "5",
+                "ativa": "on",
+            },
+            files={"imagem": arquivo},
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("imagem", form.errors)
+
 
 class ProdutoAdminViewsTests(TestCase):
     def setUp(self):
@@ -514,3 +536,42 @@ class CarrinhoEPedidoTests(TestCase):
         self.assertEqual(ItemPedido.objects.count(), 0)
         self.roupa.refresh_from_db()
         self.assertEqual(self.roupa.estoque, 5)
+
+    def test_protecao_csrf_rejeita_post_sem_token(self):
+        from django.test import Client
+
+        cliente_csrf = Client(enforce_csrf_checks=True)
+        response = cliente_csrf.post(
+            reverse("core:adicionar_carrinho", args=[self.roupa.pk])
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_registros_inexistentes_retorna_404(self):
+        response = self.client.get(
+            reverse("core:produto", args=[999999])
+        )
+        self.assertEqual(response.status_code, 404)
+
+        response = self.client.post(
+            reverse("core:atualizar_carrinho", args=[999999]),
+            {"quantidade": "1"},
+        )
+        self.assertEqual(response.status_code, 302)
+
+    def test_formulario_checkout_rejeita_dados_incompletos(self):
+        from .forms import CompraForm
+
+        form = CompraForm(
+            data={
+                "nome_entrega": "   ",
+                "telefone": "123",
+                "endereco_entrega": "Rua",
+                "forma_pagamento": "Pix",
+            }
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("nome_entrega", form.errors)
+        self.assertIn("telefone", form.errors)
+        self.assertIn("endereco_entrega", form.errors)

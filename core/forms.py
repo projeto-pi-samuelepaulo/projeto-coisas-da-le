@@ -43,6 +43,15 @@ class CadastroForm(UserCreationForm):
             "password2": ""
         }
 
+    def clean_first_name(self):
+        nome = self.cleaned_data["first_name"].strip()
+        if not nome:
+            raise forms.ValidationError("Informe seu nome.")
+        return nome
+
+    def clean_email(self):
+        return self.cleaned_data["email"].strip().lower()
+
 
 class RoupaForm(forms.ModelForm):
     class Meta:
@@ -93,6 +102,16 @@ class RoupaForm(forms.ModelForm):
             raise forms.ValidationError("Este campo não pode ficar vazio.")
         return value
 
+    def clean_imagem(self):
+        imagem = self.cleaned_data.get("imagem")
+        if imagem and hasattr(imagem, "size"):
+            if imagem.size > 5 * 1024 * 1024:
+                raise forms.ValidationError("A imagem não pode ter mais de 5 MB.")
+            content_type = getattr(imagem, "content_type", "")
+            if content_type and not content_type.startswith("image/"):
+                raise forms.ValidationError("Envie um arquivo de imagem válido.")
+        return imagem
+
 
 class CompraForm(forms.Form):
     FORMA_PAGAMENTO_CHOICES = (
@@ -132,3 +151,22 @@ class CompraForm(forms.Form):
         label="Forma de pagamento",
         widget=forms.Select(attrs={"class": "form-input"}),
     )
+
+    def clean_nome_entrega(self):
+        nome = self.cleaned_data["nome_entrega"].strip()
+        if not nome:
+            raise forms.ValidationError("Informe o nome para entrega.")
+        return nome
+
+    def clean_telefone(self):
+        telefone = self.cleaned_data["telefone"].strip()
+        digitos = "".join(caractere for caractere in telefone if caractere.isdigit())
+        if len(digitos) < 8:
+            raise forms.ValidationError("Informe um telefone válido.")
+        return telefone
+
+    def clean_endereco_entrega(self):
+        endereco = self.cleaned_data["endereco_entrega"].strip()
+        if len(endereco) < 5:
+            raise forms.ValidationError("Informe um endereço completo.")
+        return endereco
