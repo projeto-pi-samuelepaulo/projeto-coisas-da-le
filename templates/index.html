@@ -72,6 +72,9 @@ Início | Coisas da Le
                         {% if produto.imagem %}
                             <img src="{{ produto.imagem.url }}"
                                  alt="{{ produto.nome }}">
+                        {% else %}
+                            <img src="https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=900&q=80"
+                                 alt="{{ produto.nome }}">
                         {% endif %}
 
                         <div class="product-info">

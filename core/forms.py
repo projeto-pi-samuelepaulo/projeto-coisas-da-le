@@ -127,8 +127,6 @@ class CompraForm(forms.Form):
         )
     )
 
-    forma_pagamento = forms.ChoiceField(
-        choices=FORMA_PAGAMENTO_CHOICES,
-        label="Forma de pagamento",
-        widget=forms.Select(attrs={"class": "form-input"}),
-    )
+
+class QuantidadeCarrinhoForm(forms.Form):
+    quantidade = forms.IntegerField(min_value=0)

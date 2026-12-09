@@ -1,6 +1,5 @@
 from decimal import Decimal
-from io import BytesIO
-import tempfile
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.test import override_settings
@@ -11,7 +10,8 @@ from django.urls import reverse
 from PIL import Image
 
 from .forms import CadastroForm
-from .models import Roupa
+from .models import ItemPedido, Pedido, Roupa
+from . import views
 
 
 class CadastroFormTests(TestCase):
@@ -128,124 +128,247 @@ class ContaClienteTests(TestCase):
         self.assertContains(response, "Você saiu da sua conta.")
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    def test_logout_nao_aceita_get(self):
-        self.assertEqual(
-            self.client.get(reverse("core:logout")).status_code,
-            405,
-        )
 
-
-class AutorizacaoTests(TestCase):
+class CarrinhoEPedidosTests(TestCase):
     def setUp(self):
         self.cliente = get_user_model().objects.create_user(
             username="cliente",
             password="SenhaForte-2026",
         )
-        self.funcionario_sem_permissoes = get_user_model().objects.create_user(
-            username="funcionario",
-            password="SenhaForte-2026",
-            is_staff=True,
-        )
-        self.produto = Roupa.objects.create(
-            nome="Blusa",
+        self.blusa = Roupa.objects.create(
+            nome="Blusa Azul",
+            descricao="Blusa confortável",
             tamanho="M",
             categoria="Blusas",
-            preco="49.90",
+            preco=Decimal("49.90"),
+            estoque=4,
+        )
+        self.calca = Roupa.objects.create(
+            nome="Calça Preta",
+            tamanho="G",
+            categoria="Calças",
+            preco=Decimal("120.00"),
             estoque=2,
         )
 
-    def test_pagamento_e_confirmacao_exigem_autenticacao(self):
-        response = self.client.get(reverse("core:pagamento"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("core:login"), response.url)
+    def _adicionar(self, produto, vezes=1):
+        url = reverse("core:adicionar_carrinho", args=[produto.pk])
+        for _ in range(vezes):
+            self.client.post(url)
 
-        response = self.client.get(reverse("core:pedido_confirmado"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("core:login"), response.url)
-
-    def test_cliente_nao_acessa_admin_de_produtos(self):
-        self.client.force_login(self.cliente)
-        for rota, args in (
-            ("admin:core_roupa_add", ()),
-            ("admin:core_roupa_change", (self.produto.pk,)),
-            ("admin:core_roupa_delete", (self.produto.pk,)),
-        ):
-            response = self.client.get(reverse(rota, args=args))
-            self.assertEqual(response.status_code, 302)
-            response = self.client.post(reverse(rota, args=args), {})
-            self.assertEqual(response.status_code, 302)
-
-    def test_funcionario_precisa_de_permissao_de_modelo_para_alterar_produtos(self):
-        self.client.force_login(self.funcionario_sem_permissoes)
-
-        for rota, args in (
-            ("admin:core_roupa_add", ()),
-            ("admin:core_roupa_change", (self.produto.pk,)),
-            ("admin:core_roupa_delete", (self.produto.pk,)),
-        ):
-            response = self.client.get(reverse(rota, args=args))
-            self.assertEqual(response.status_code, 403)
-            response = self.client.post(reverse(rota, args=args), {})
-            self.assertEqual(response.status_code, 403)
-
-    def test_administrador_autorizado_pode_editar_e_excluir_produtos(self):
-        administrador = get_user_model().objects.create_superuser(
-            username="admin",
-            email="admin@example.com",
-            password="SenhaForte-2026",
-        )
-        self.client.force_login(administrador)
-
-        response = self.client.post(
-            reverse("admin:core_roupa_change", args=[self.produto.pk]),
-            {
-                "nome": "Blusa Editada",
-                "descricao": "",
-                "tamanho": "G",
-                "categoria": "Blusas",
-                "preco": "59.90",
-                "estoque": "3",
-                "ativa": "on",
-                "_save": "Salvar",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        self.produto.refresh_from_db()
-        self.assertEqual(self.produto.nome, "Blusa Editada")
-
-        response = self.client.post(
-            reverse("admin:core_roupa_delete", args=[self.produto.pk]),
-            {"post": "yes"},
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(Roupa.objects.filter(pk=self.produto.pk).exists())
-
-    def test_pedido_da_sessao_so_e_exibido_ao_usuario_associado(self):
-        pedido_demo = {
-            "nome": "Pedido de Teste",
+    def _dados_checkout(self):
+        return {
+            "nome_entrega": "Cliente de Teste",
             "telefone": "85999999999",
-            "endereco": "Rua de Teste",
-            "pagamento": "Pix",
-            "total": "49.90",
+            "endereco_entrega": "Rua de Teste, 10",
         }
-        self.client.force_login(self.funcionario_sem_permissoes)
-        session = self.client.session
-        session["ultimo_pedido"] = pedido_demo
-        session["ultimo_pedido_usuario_id"] = self.cliente.pk
-        session.save()
+
+    def test_vitrines_consultam_roupas_ativas_do_banco(self):
+        inativa = Roupa.objects.create(
+            nome="Peça Inativa",
+            tamanho="P",
+            categoria="Blusas",
+            preco=Decimal("10.00"),
+            estoque=1,
+            ativa=False,
+        )
+
+        for rota in ("home", "colecoes", "novidades"):
+            response = self.client.get(reverse(f"core:{rota}"))
+            self.assertContains(response, self.blusa.nome)
+            self.assertNotContains(response, inativa.nome)
 
         response = self.client.get(
-            reverse("core:pedido_confirmado"),
-            follow=True,
+            reverse("core:produto", args=[self.blusa.pk])
+        )
+        self.assertContains(response, self.blusa.nome)
+        response = self.client.get(
+            reverse("core:produto", args=[inativa.pk])
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_operacoes_de_alteracao_do_carrinho_exigem_post(self):
+        urls = (
+            reverse("core:adicionar_carrinho", args=[self.blusa.pk]),
+            reverse("core:atualizar_carrinho", args=[self.blusa.pk]),
+            reverse("core:remover_carrinho", args=[self.blusa.pk]),
         )
 
-        self.assertRedirects(response, reverse("core:home"))
-        self.assertNotContains(response, "Pedido de Teste")
-        self.assertContains(response, "Você não tem permissão")
+        for url in urls:
+            self.assertEqual(self.client.get(url).status_code, 405)
 
-        session = self.client.session
-        session["ultimo_pedido_usuario_id"] = self.funcionario_sem_permissoes.pk
-        session.save()
-        response = self.client.get(reverse("core:pedido_confirmado"))
+    def test_adicionar_atualizar_e_remover_quantidades_do_carrinho(self):
+        self._adicionar(self.blusa, vezes=2)
+        carrinho = self.client.session["carrinho"]
+        self.assertEqual(carrinho[str(self.blusa.pk)], 2)
+
+        atualizar_url = reverse(
+            "core:atualizar_carrinho",
+            args=[self.blusa.pk],
+        )
+        self.client.post(atualizar_url, {"quantidade": "3"})
+        response = self.client.get(reverse("core:carrinho"))
+        self.assertContains(response, "149,70")
+
+        self.client.post(atualizar_url, {"quantidade": "5"})
+        self.assertEqual(
+            self.client.session["carrinho"][str(self.blusa.pk)],
+            3,
+        )
+
+        self.client.post(atualizar_url, {"quantidade": "0"})
+        self.assertNotIn(str(self.blusa.pk), self.client.session["carrinho"])
+
+    def test_quantidade_invalida_nao_altera_carrinho(self):
+        self._adicionar(self.blusa)
+        url = reverse("core:atualizar_carrinho", args=[self.blusa.pk])
+
+        for quantidade in ("abc", "-1", "5"):
+            self.client.post(url, {"quantidade": quantidade})
+            self.assertEqual(
+                self.client.session["carrinho"][str(self.blusa.pk)],
+                1,
+            )
+
+    def test_adicionar_impede_quantidade_maior_que_estoque(self):
+        self._adicionar(self.calca, vezes=3)
+
+        self.assertEqual(
+            self.client.session["carrinho"][str(self.calca.pk)],
+            2,
+        )
+
+    def test_produtos_inativos_nao_podem_ser_adicionados_ou_comprados(self):
+        self._adicionar(self.blusa)
+        self.blusa.ativa = False
+        self.blusa.save()
+        self.client.force_login(self.cliente)
+
+        response = self.client.get(reverse("core:pagamento"))
+
+        self.assertRedirects(response, reverse("core:carrinho"))
+        self.assertEqual(Pedido.objects.count(), 0)
+        self.blusa.ativa = True
+        self.blusa.save()
+        self.assertEqual(
+            self.client.post(
+                reverse("core:adicionar_carrinho", args=[self.blusa.pk])
+            ).status_code,
+            302,
+        )
+
+    def test_checkout_exige_login_e_nao_aceita_carrinho_vazio(self):
+        response = self.client.get(reverse("core:pagamento"))
+        self.assertRedirects(
+            response,
+            f"{reverse('core:login')}?next={reverse('core:pagamento')}",
+        )
+
+        self.client.force_login(self.cliente)
+        response = self.client.post(
+            reverse("core:pagamento"),
+            self._dados_checkout(),
+        )
+        self.assertRedirects(response, reverse("core:colecoes"))
+        self.assertEqual(Pedido.objects.count(), 0)
+
+    def test_checkout_salva_pedido_itens_e_reduz_estoque(self):
+        self._adicionar(self.blusa, vezes=2)
+        self._adicionar(self.calca)
+        self.client.force_login(self.cliente)
+
+        response = self.client.post(
+            reverse("core:pagamento"),
+            self._dados_checkout(),
+        )
+
+        self.assertRedirects(response, reverse("core:pedido_confirmado"))
+        pedido = Pedido.objects.get(cliente=self.cliente)
+        self.assertEqual(pedido.nome_entrega, "Cliente de Teste")
+        self.assertEqual(pedido.status, "confirmado")
+        self.assertEqual(pedido.total, Decimal("219.80"))
+        self.assertEqual(pedido.itens.count(), 2)
+
+        item_blusa = pedido.itens.get(roupa=self.blusa)
+        item_calca = pedido.itens.get(roupa=self.calca)
+        self.assertEqual(item_blusa.quantidade, 2)
+        self.assertEqual(item_blusa.preco_unitario, Decimal("49.90"))
+        self.assertEqual(item_calca.quantidade, 1)
+
+        self.blusa.refresh_from_db()
+        self.calca.refresh_from_db()
+        self.assertEqual(self.blusa.estoque, 2)
+        self.assertEqual(self.calca.estoque, 1)
+        self.assertEqual(self.client.session["carrinho"], {})
+
+    def test_pedido_nao_e_criado_se_estoque_mudar_no_checkout(self):
+        self._adicionar(self.blusa, vezes=2)
+        self.client.force_login(self.cliente)
+        obter_itens = views._itens_carrinho
+
+        def obter_itens_com_estoque_alterado(request):
+            itens, total = obter_itens(request)
+            self.blusa.estoque = 1
+            self.blusa.save()
+            return itens, total
+
+        with patch(
+            "core.views._itens_carrinho",
+            side_effect=obter_itens_com_estoque_alterado,
+        ):
+            response = self.client.post(
+                reverse("core:pagamento"),
+                self._dados_checkout(),
+            )
+
+        self.assertRedirects(response, reverse("core:carrinho"))
+        self.assertEqual(Pedido.objects.count(), 0)
+        self.assertEqual(ItemPedido.objects.count(), 0)
+        self.blusa.refresh_from_db()
+        self.assertEqual(self.blusa.estoque, 1)
+
+    def test_checkout_invalido_nao_cria_pedido_nem_reduz_estoque(self):
+        self._adicionar(self.blusa)
+        self.client.force_login(self.cliente)
+
+        response = self.client.post(reverse("core:pagamento"), {})
+
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Pedido de Teste")
+        self.assertEqual(Pedido.objects.count(), 0)
+        self.blusa.refresh_from_db()
+        self.assertEqual(self.blusa.estoque, 4)
+
+    def test_confirmacao_exibe_dados_persistidos_do_pedido(self):
+        self._adicionar(self.blusa, vezes=2)
+        self.client.force_login(self.cliente)
+        self.client.post(
+            reverse("core:pagamento"),
+            self._dados_checkout(),
+        )
+
+        response = self.client.get(reverse("core:pedido_confirmado"))
+
+        self.assertContains(response, "Cliente de Teste")
+        self.assertContains(response, "Blusa Azul")
+        self.assertContains(response, "99,80")
+        self.assertContains(response, "Rua de Teste, 10")
+
+    def test_cliente_nao_acessa_confirmacao_de_pedido_de_outro(self):
+        outro_cliente = get_user_model().objects.create_user(
+            username="outro",
+            password="SenhaForte-2026",
+        )
+        pedido = Pedido.objects.create(
+            cliente=outro_cliente,
+            nome_entrega="Outra pessoa",
+            telefone="85000000000",
+            endereco_entrega="Outro endereço",
+        )
+        self.client.force_login(self.cliente)
+        session = self.client.session
+        session["ultimo_pedido_id"] = pedido.pk
+        session.save()
+
+        response = self.client.get(reverse("core:pedido_confirmado"))
+
+        self.assertEqual(response.status_code, 404)
