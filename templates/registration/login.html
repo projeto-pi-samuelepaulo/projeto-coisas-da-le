@@ -25,7 +25,7 @@
         <p class="account-intro">Entre para continuar sua experiência na loja.</p>
 
         {% if messages %}
-        <div class="account-notices" role="status">
+        <div class="notice notice-error" role="alert">
           {% for message in messages %}
           <p>{{ message }}</p>
           {% endfor %}

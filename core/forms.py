@@ -14,6 +14,19 @@ class LoginForm(AuthenticationForm):
         "inactive": "Esta conta está inativa.",
     }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["username"].widget.attrs.update({
+            "class": "form-input",
+            "autocomplete": "username",
+            "placeholder": "Seu nome de usuário",
+        })
+        self.fields["password"].widget.attrs.update({
+            "class": "form-input",
+            "autocomplete": "current-password",
+            "placeholder": "Sua senha",
+        })
+
 
 class CadastroForm(UserCreationForm):
 
@@ -27,6 +40,11 @@ class CadastroForm(UserCreationForm):
         super().__init__(*args, **kwargs)
 
         self.fields["first_name"].required = True
+        self.fields["username"].error_messages["required"] = "Informe um nome de usuário."
+        self.fields["first_name"].error_messages["required"] = "Informe seu nome."
+        self.fields["email"].error_messages["required"] = "Informe seu e-mail."
+        self.fields["password1"].error_messages["required"] = "Crie uma senha."
+        self.fields["password2"].error_messages["required"] = "Confirme sua senha."
 
         for field in self.fields.values():
             field.widget.attrs["class"] = "form-input"
@@ -167,6 +185,22 @@ class CompraForm(forms.Form):
         required=False,
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["nome_entrega"].widget.attrs.update({
+            "autocomplete": "name",
+            "placeholder": "Nome de quem receberá o pedido",
+        })
+        self.fields["telefone"].widget.attrs.update({
+            "autocomplete": "tel",
+            "placeholder": "(85) 99999-9999",
+            "inputmode": "tel",
+        })
+        self.fields["endereco_entrega"].widget.attrs.update({
+            "autocomplete": "street-address",
+            "placeholder": "Rua, número, bairro e complemento",
+        })
+
     def clean_nome_entrega(self):
         nome = self.cleaned_data["nome_entrega"].strip()
         if not nome:
@@ -185,3 +219,6 @@ class CompraForm(forms.Form):
         if len(endereco) < 5:
             raise forms.ValidationError("Informe um endereço completo.")
         return endereco
+
+    def clean_forma_pagamento(self):
+        return self.cleaned_data.get("forma_pagamento") or "Pix"

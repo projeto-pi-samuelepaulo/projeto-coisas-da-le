@@ -29,8 +29,8 @@ Pedido confirmado | Coisas da Le
                 </div>
 
                 <div class="spec">
-                    <span class="spec-label">Status</span>
-                    <strong>{{ pedido.get_status_display }}</strong>
+                    <span class="spec-label">Forma de pagamento</span>
+                    <strong>{{ forma_pagamento|default:"Não informada" }}</strong>
                 </div>
 
                 <div class="spec">
