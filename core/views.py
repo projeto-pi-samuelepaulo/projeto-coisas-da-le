@@ -2,7 +2,7 @@ from decimal import Decimal
 from functools import wraps
 
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.views import LoginView
 from django.core.exceptions import ValidationError
@@ -12,7 +12,13 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import CadastroForm, CompraForm, LoginForm, RoupaForm
+from .forms import (
+    CadastroForm,
+    CompraForm,
+    LoginForm,
+    QuantidadeCarrinhoForm,
+    RoupaForm,
+)
 from .models import ItemPedido, Pedido, Roupa
 
 
@@ -122,6 +128,11 @@ def cadastro(request):
             f"Bem-vinda, {usuario.first_name}! Seu cadastro foi concluído."
         )
         return redirect("core:home")
+    if request.method == "POST":
+        messages.error(
+            request,
+            "Não foi possível concluir o cadastro.",
+        )
 
     return render(request, "registration/signup.html", {"form": form})
 
@@ -171,6 +182,74 @@ def produto(request, produto_id):
     return render(request, "product.html", {"produto": item})
 
 
+@permission_required("core.view_roupa", raise_exception=True)
+def produtos_admin(request):
+    produtos = Roupa.objects.all()
+    return render(
+        request,
+        "produtos/admin_lista.html",
+        {"produtos": produtos},
+    )
+
+
+@permission_required("core.add_roupa", raise_exception=True)
+def produto_criar(request):
+    form = RoupaForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Produto cadastrado com sucesso.")
+        return redirect("core:produtos_admin")
+
+    return render(
+        request,
+        "produtos/admin_form.html",
+        {"form": form, "titulo": "Cadastrar produto"},
+    )
+
+
+@permission_required("core.change_roupa", raise_exception=True)
+def produto_editar(request, produto_id):
+    roupa = get_object_or_404(Roupa, pk=produto_id)
+    form = RoupaForm(
+        request.POST or None,
+        request.FILES or None,
+        instance=roupa,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Produto atualizado com sucesso.")
+        return redirect("core:produtos_admin")
+
+    return render(
+        request,
+        "produtos/admin_form.html",
+        {"form": form, "titulo": "Editar produto"},
+    )
+
+
+@permission_required("core.delete_roupa", raise_exception=True)
+def produto_excluir(request, produto_id):
+    roupa = get_object_or_404(Roupa, pk=produto_id)
+    if request.method == "POST":
+        nome = roupa.nome
+        try:
+            roupa.delete()
+        except ProtectedError:
+            messages.error(
+                request,
+                f'O produto "{nome}" não pode ser excluído porque possui pedidos vinculados.',
+            )
+        else:
+            messages.success(request, f'O produto "{nome}" foi excluído.')
+        return redirect("core:produtos_admin")
+
+    return render(
+        request,
+        "produtos/admin_confirmar_exclusao.html",
+        {"produto": roupa},
+    )
+
+
 def _carrinho_session(request):
     carrinho = request.session.get("carrinho", {})
     if not isinstance(carrinho, dict):
@@ -209,20 +288,10 @@ def _itens_carrinho(request):
 
     itens = []
     total = Decimal("0.00")
-
-    if request.method == "POST":
-        nome = roupa.nome
-        try:
-            roupa.delete()
-        except ProtectedError:
-            messages.error(
-                request,
-                f'O produto "{nome}" não pode ser excluído porque possui pedidos vinculados.',
-            )
-            return redirect("core:produtos_admin")
-        messages.success(request, f'O produto "{nome}" foi excluído.')
-        return redirect("core:produtos_admin")
-
+    for produto_id, quantidade in carrinho.items():
+        produto_obj = produtos.get(int(produto_id))
+        if produto_obj is None:
+            continue
         subtotal = produto_obj.preco * quantidade
         disponivel = (
             produto_obj.ativa
@@ -271,7 +340,7 @@ def adicionar_carrinho(request, produto_id):
     ):
         return redirect(origem)
 
-    return redirect("core:colecoes")
+    return redirect("core:carrinho")
 
 
 def carrinho(request):
@@ -296,6 +365,10 @@ def atualizar_carrinho(request, produto_id):
         return redirect("core:carrinho")
 
     quantidade = form.cleaned_data["quantidade"]
+    if chave not in carrinho_atual:
+        messages.error(request, "Este produto não está no carrinho.")
+        return redirect("core:carrinho")
+
     if quantidade == 0:
         carrinho_atual.pop(chave, None)
         request.session["carrinho"] = carrinho_atual
@@ -387,6 +460,10 @@ def pagamento(request):
 
         request.session["carrinho"] = {}
         request.session["ultimo_pedido_id"] = pedido.pk
+        request.session["ultimo_pedido"] = {
+            "id": pedido.pk,
+            "forma_pagamento": form.cleaned_data.get("forma_pagamento", ""),
+        }
         messages.success(request, "Seu pedido foi registrado com sucesso.")
         return redirect("core:pedido_confirmado")
 
@@ -397,16 +474,18 @@ def pagamento(request):
 
 
 @login_required
-def pedido_confirmado(request):
-    pedido_id = request.session.get("ultimo_pedido_id")
+def pedido_confirmado(request, pedido_id=None):
+    pedido_id = pedido_id or request.session.get("ultimo_pedido_id")
     if not pedido_id:
         return redirect("core:home")
 
-    pedido = get_object_or_404(
-        Pedido.objects.prefetch_related("itens__roupa"),
-        pk=pedido_id,
-        cliente=request.user,
-    )
+    try:
+        pedido = Pedido.objects.prefetch_related("itens__roupa").get(
+            pk=pedido_id,
+            cliente=request.user,
+        )
+    except Pedido.DoesNotExist:
+        return redirect("core:carrinho")
     ultimo_pedido = request.session.get("ultimo_pedido", {})
     forma_pagamento = ""
     if isinstance(ultimo_pedido, dict) and ultimo_pedido.get("id") == pedido.pk:

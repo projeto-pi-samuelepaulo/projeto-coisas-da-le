@@ -123,6 +123,10 @@ class RoupaForm(forms.ModelForm):
         return imagem
 
 
+class QuantidadeCarrinhoForm(forms.Form):
+    quantidade = forms.IntegerField(min_value=0)
+
+
 class CompraForm(forms.Form):
     FORMA_PAGAMENTO_CHOICES = (
         ("Pix", "Pix"),
@@ -160,6 +164,7 @@ class CompraForm(forms.Form):
         choices=FORMA_PAGAMENTO_CHOICES,
         label="Forma de pagamento",
         widget=forms.Select(attrs={"class": "form-input"}),
+        required=False,
     )
 
     def clean_nome_entrega(self):
