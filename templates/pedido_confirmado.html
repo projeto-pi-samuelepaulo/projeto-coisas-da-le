@@ -12,20 +12,20 @@ Pedido confirmado | Coisas da Le
 
         <section class="contact-card confirmation">
 
-            <span class="tag">Pedido registrado</span>
+            <span class="tag">Pedido #{{ pedido.pk }} registrado</span>
 
             <h1>Obrigado pela sua compra!</h1>
 
             <p class="description">
-                Seu pedido foi salvo. O pagamento é apenas demonstrativo;
-                nenhuma cobrança real foi realizada.
+                Seu pedido foi salvo. O pagamento continua sendo apenas
+                demonstrativo; nenhuma cobrança real foi feita.
             </p>
 
             <div class="specs">
 
                 <div class="spec">
-                    <span class="spec-label">Pedido</span>
-                    <strong>#{{ pedido.pk }}</strong>
+                    <span class="spec-label">Nome</span>
+                    <strong>{{ pedido.nome_entrega }}</strong>
                 </div>
 
                 <div class="spec">
@@ -34,13 +34,13 @@ Pedido confirmado | Coisas da Le
                 </div>
 
                 <div class="spec">
-                    <span class="spec-label">Cliente</span>
-                    <strong>{{ pedido.nome_entrega }}</strong>
+                    <span class="spec-label">Status</span>
+                    <strong>{{ pedido.get_status_display }}</strong>
                 </div>
 
                 <div class="spec">
-                    <span class="spec-label">Telefone</span>
-                    <strong>{{ pedido.telefone }}</strong>
+                    <span class="spec-label">Total</span>
+                    <strong>R$ {{ pedido.total|floatformat:2 }}</strong>
                 </div>
 
             </div>
@@ -49,27 +49,15 @@ Pedido confirmado | Coisas da Le
                 <strong>Endereço:</strong> {{ pedido.endereco_entrega }}
             </p>
 
-            {% if forma_pagamento %}
-                <p>
-                    <strong>Forma de pagamento escolhida:</strong>
-                    {{ forma_pagamento }} (demonstrativo)
-                </p>
-            {% endif %}
-
             <h2>Itens do pedido</h2>
             <ul>
                 {% for item in pedido.itens.all %}
                     <li>
-                        {{ item.quantidade }} × {{ item.roupa.nome }}
+                        {{ item.quantidade }} x {{ item.roupa.nome }}
                         — R$ {{ item.subtotal|floatformat:2 }}
                     </li>
                 {% endfor %}
             </ul>
-
-            <p>
-                <strong>Total:</strong>
-                R$ {{ pedido.total|floatformat:2 }}
-            </p>
 
             <a class="btn btn-primary"
                href="{% url 'core:home' %}">
