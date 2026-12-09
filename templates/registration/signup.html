@@ -25,7 +25,7 @@
         <p class="account-intro">Preencha seus dados para comprar na Coisas da Le.</p>
 
         {% if messages %}
-        <div class="account-notices" role="status">
+        <div class="notice notice-error" role="alert">
           {% for message in messages %}
           <p>{{ message }}</p>
           {% endfor %}

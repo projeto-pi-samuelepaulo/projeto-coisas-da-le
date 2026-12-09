@@ -80,7 +80,9 @@ class ContaClienteTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Este campo é obrigatório.")
+        self.assertContains(response, "Informe um nome de usuário.")
+        self.assertContains(response, "Informe seu nome.")
+        self.assertContains(response, "Informe seu e-mail.")
         self.assertContains(
             response,
             "Não foi possível concluir o cadastro.",

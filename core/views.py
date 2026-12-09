@@ -470,6 +470,7 @@ def pagamento(request):
     return render(request, "pagamento.html", {
         "form": form,
         "total": total,
+        "itens": itens,
     })
 
 
