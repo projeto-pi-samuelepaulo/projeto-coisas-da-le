@@ -1,6 +1,14 @@
+from decimal import Decimal
+from io import BytesIO
+import tempfile
+
 from django.test import TestCase
+from django.test import override_settings
+from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+from PIL import Image
 
 from .forms import CadastroForm
 from .models import Roupa

@@ -23,8 +23,10 @@ Novidades | Coisas da Le
 
                 <article class="product-card">
 
-                    <img src="{{ produto.imagem }}"
-                         alt="{{ produto.nome }}">
+                    {% if produto.imagem %}
+                        <img src="{{ produto.imagem.url }}"
+                             alt="{{ produto.nome }}">
+                    {% endif %}
 
                     <div class="product-info">
 
@@ -66,6 +68,9 @@ Novidades | Coisas da Le
                     </div>
 
                 </article>
+
+            {% empty %}
+                <p>Nenhuma novidade disponível no momento.</p>
 
             {% endfor %}
 

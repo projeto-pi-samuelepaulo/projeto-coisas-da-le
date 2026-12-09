@@ -41,8 +41,10 @@ Coleções | Coisas da Le
 
                 <article class="product-card">
 
-                    <img src="{{ produto.imagem }}"
-                         alt="{{ produto.nome }}">
+                    {% if produto.imagem %}
+                        <img src="{{ produto.imagem.url }}"
+                             alt="{{ produto.nome }}">
+                    {% endif %}
 
                     <div class="product-info">
 
